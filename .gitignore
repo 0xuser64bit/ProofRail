@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build, coverage and test artifacts
+dist/
+coverage/
+.vitest/
+*.tsbuildinfo
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Personal Claude Code configuration and memory
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Logs and operating system files
+*.log
+logs/
+.DS_Store
