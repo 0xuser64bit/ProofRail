@@ -1,6 +1,10 @@
 import type { Logger } from 'pino';
 
-export function createApplication({ logger }: { readonly logger: Logger }) {
+export interface Application {
+  run(): void;
+}
+
+export function createApplication({ logger }: { readonly logger: Logger }): Application {
   const log = logger.child({ component: 'application' });
 
   return {

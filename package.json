@@ -14,17 +14,27 @@
     "start": "node --enable-source-maps dist/main.js",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-eslint": "8.76.0",
+    "typescript-native": "npm:typescript@7.0.2",
     "vitest": "5.1.2"
   }
 }
