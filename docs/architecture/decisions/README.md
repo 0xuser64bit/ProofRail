@@ -28,4 +28,5 @@ Rules:
 | [0002](0002-typescript-7-native-with-typescript-6-lint-alias.md) | TypeScript 7 native compiler with a TypeScript 6 compatibility alias for type-aware linting | Accepted | 2026-12-17 |
 | [0003](0003-zod-config-and-pino-logging.md)                      | Fail-fast configuration with Zod and structured Pino logging                                | Accepted | 2026-12-17 |
 | [0004](0004-vitest-unit-and-cli-integration.md)                  | Vitest for unit tests and process-level CLI integration tests                               | Accepted | 2026-12-17 |
+| [0005](0005-versioned-ai-native-repository-context.md)           | Versioned, least-privilege AI-native repository context                                     | Accepted | 2026-12-17 |
 | [0006](0006-defer-product-integrations-and-subscription-auth.md) | Defer product integrations and separate subscription auth from metered API billing          | Accepted | 2026-12-17 |
