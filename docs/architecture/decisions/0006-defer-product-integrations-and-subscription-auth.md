@@ -43,4 +43,4 @@ Research findings that materially affect future design (details and links in `do
 - [Tirion headless prompts](https://www.tirioncode.com/reference/automate/headless/), [Claude plan](https://www.tirioncode.com/reference/models/claude-plan/), [Subscriptions](https://www.tirioncode.com/reference/models/subscriptions/)
 - [Sonar Vortex prerequisites](https://docs.sonarsource.com/sonarqube-cloud/administering-sonarcloud/ai-features/sonar-vortex)
 - [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use)
-- [Tooling research](../../research/tooling.md), [Product brief](../../product/brief.md)
+- [Tooling research](../../research/tooling.md), [Product brief](../../product/brief.md), [Threat model](../../security/threat-model.md)

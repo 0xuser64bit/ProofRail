@@ -45,7 +45,7 @@ These invariants are non-negotiable. They apply to every future design and pull 
 7. **Humans approve changes.** Pull requests remain subject to human approval. No automatic merging. Proofrail may prepare evidence and draft PRs, but merge authority belongs to a person. Repository automation must not create self-approving merges.
 8. **Claims need evidence.** Important engineering claims must have reproducible evidence: what was run, at which commit, with which tool versions, with what outcome, and where the artifacts live. Unverifiable summaries are not gate results.
 
-A dedicated threat model explains the threats behind these invariants and distinguishes foundation safeguards from controls still required before product capabilities ship. Product capabilities cannot ship on the strength of documentation alone.
+The [threat model](../security/threat-model.md) explains the threats behind these invariants and distinguishes foundation safeguards from controls still required before product capabilities ship. Product capabilities cannot ship on the strength of documentation alone.
 
 ## Cost and authentication constraints
 
