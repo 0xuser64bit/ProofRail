@@ -1086,6 +1086,10 @@ main {
   border-top-color: var(--red);
 }
 
+.trace-step.is-skipped {
+  border-top-color: var(--line);
+}
+
 .trace-label {
   display: flex;
   align-items: center;
@@ -1276,6 +1280,11 @@ pre.code {
   background: var(--red-bg);
   color: var(--red);
   font-size: 12.5px;
+}
+
+.form-error .link-button {
+  color: var(--red);
+  font-weight: 600;
 }
 
 .form-actions {
@@ -1665,16 +1674,6 @@ pre.code {
   margin-top: 16px;
 }
 
-.modal-note {
-  margin: 0 0 13px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--bg);
-  font-size: 12.5px;
-  color: var(--ink-soft);
-}
-
 .inline-controls {
   display: flex;
   align-items: center;
@@ -1781,25 +1780,6 @@ pre.code {
 }
 
 .evidence-digest {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-
-.section-divider {
-  margin: 22px 0 14px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
-.section-heading {
-  margin: 0 0 10px;
-  font-family: var(--font-serif);
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.rule-category {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-muted);

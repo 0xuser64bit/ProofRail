@@ -246,6 +246,7 @@ test('registers a repository, captures a baseline, and searches the manifest', a
   await dialog.getByLabel('Repository path').fill('/path/that/does/not/exist');
   await dialog.getByRole('button', { name: 'Add repository' }).click();
   await expect(dialog.locator('.form-error')).toContainText('does not exist');
+  await expect(dialog.getByRole('button', { name: 'Add repository' })).toBeFocused();
   const repoName = repo.root.split('/').at(-1) ?? 'repo';
   await dialog.getByLabel('Repository path').fill(repo.root);
   await dialog.getByRole('button', { name: 'Add repository' }).click();
@@ -266,6 +267,7 @@ test('registers a repository, captures a baseline, and searches the manifest', a
   await card.getByRole('button', { name: /Capture baseline/ }).click();
   const baselineDialog = page.locator('dialog[open]');
   await expect(baselineDialog.getByLabel('Git ref')).toHaveValue('HEAD');
+  await expect(baselineDialog.getByLabel('Git ref')).toBeFocused();
   await expect(baselineDialog.locator('input[name="repoId"]')).toHaveValue(/^repo_/);
   await baselineDialog.getByRole('button', { name: 'Capture baseline' }).click();
   await page.waitForURL(/#\/baselines\/bl_/);
@@ -708,5 +710,174 @@ test('stays within a mobile viewport across screens', async ({ page, request }) 
   const box = await dialog.boundingBox();
   expect(box?.x ?? 0).toBeGreaterThanOrEqual(0);
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+});
+
+test('preserves focus across live refresh and retries failed artifact previews', async ({
+  page,
+  request,
+}) => {
+  const { repo } = createRepo('live-focus');
+  const repoId = await registerRepo(request, repo.root);
+  const baselineId = await captureBaseline(request, repoId);
+
+  const slowRunId = await createRunViaApi(request, repoId, baselineId, 'slow-command');
+  await page.goto(`/#/runs/${slowRunId}`);
+  await expect(page.locator('.banner').first()).toContainText('Running ·');
+  const copyButton = page.getByRole('button', { name: 'Copy verification command' });
+  await copyButton.focus();
+  const cancel = await request.post(`/api/runs/${slowRunId}/cancel`);
+  expect(cancel.ok()).toBeTruthy();
+  await expect(page.locator('.banner').first()).toContainText('Run cancelled', {
+    timeout: 8000,
+  });
+  await expect(copyButton).toBeFocused();
+
+  // Open a details disclosure, then change the run through the API: live refresh keeps it open.
+  const passedRunId = await createRunViaApi(request, repoId, baselineId, 'node verify.mjs');
+  await waitForRunStatus(request, passedRunId, ['passed']);
+  await page.goto(`/#/runs/${passedRunId}`);
+  await expect(page.locator('.banner').first()).toContainText('ready for human review');
+  const details = page.locator('details.evidence').first();
+  await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  const approval = await request.post(`/api/runs/${passedRunId}/approval`, {
+    data: { decision: 'approved', reviewer: 'Ada Lovelace', note: 'Reviewed.' },
+  });
+  expect(approval.ok()).toBeTruthy();
+  await expect(page.locator('.banner').first()).toContainText('Approved by Ada Lovelace');
+  await expect(page.locator('details.evidence').first()).toHaveAttribute('open', '');
+  const promotion = await request.post(`/api/runs/${passedRunId}/promote`);
+  expect(promotion.ok()).toBeTruthy();
+  await expect(page.locator('.artifact-item')).toHaveCount(3);
+
+  let failOnce = true;
+  const artifactUrl = `**/api/runs/${passedRunId}/artifacts/draft-pr`;
+  await page.route(artifactUrl, async (route) => {
+    if (failOnce) {
+      failOnce = false;
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: { code: 'TEST_FAILURE', message: 'Temporary artifact failure' },
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await page
+    .locator('.artifact-item')
+    .filter({ hasText: 'draft-pr.md' })
+    .getByRole('button', { name: 'View' })
+    .click();
+  const artifactDialog = page.locator('dialog[open]');
+  await expect(artifactDialog).toContainText('Temporary artifact failure');
+  await artifactDialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(artifactDialog.locator('pre.code')).toContainText('Proofrail never approves');
+  await page.keyboard.press('Escape');
+  await expect(artifactDialog).toHaveCount(0);
+  await page.unroute(artifactUrl);
+});
+
+test('deduplicates dialogs, caches repository lookups, and preserves filter focus', async ({
+  page,
+  request,
+}) => {
+  const { repo } = createRepo('dialog-cache');
+  const repoId = await registerRepo(request, repo.root);
+  await captureBaseline(request, repoId);
+
+  await page.goto('/#/repos');
+  await expect(page.locator('main h1')).toHaveText('Repositories');
+  await page.locator('#main').getByRole('button', { name: 'Add repository' }).first().dblclick();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await page.goto('/#/');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Verification ledger' })).toBeVisible();
+  const requests: string[] = [];
+  page.on('request', (requestEvent) => {
+    const url = new URL(requestEvent.url());
+    if (url.pathname.startsWith('/api/')) {
+      requests.push(`${requestEvent.method()} ${url.pathname}${url.search}`);
+    }
+  });
+  for (let index = 0; index < 2; index += 1) {
+    await page
+      .getByRole('button', { name: /Start verification/ })
+      .first()
+      .click();
+    const runDialog = page.locator('dialog[open]');
+    await expect(runDialog).toBeVisible();
+    await expect(runDialog.locator('select[name="baselineId"]')).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(runDialog).toHaveCount(0);
+  }
+  expect(requests.filter((entry) => entry === 'GET /api/repos')).toHaveLength(1);
+  expect(
+    requests.filter(
+      (entry) => entry.startsWith('GET /api/baselines?repoId=') && entry.endsWith('&limit=100'),
+    ),
+  ).toHaveLength(1);
+
+  await page.goto('/#/runs');
+  const statusFilter = page.locator('#filter-status');
+  await statusFilter.focus();
+  await statusFilter.selectOption('passed');
+  await expect(page).toHaveURL(/status=passed/);
+  await expect(statusFilter).toBeFocused();
+});
+
+test('ignores unrelated live events on the policy page', async ({ page, request }) => {
+  const { repo } = createRepo('policy-events');
+  const repoId = await registerRepo(request, repo.root);
+  const baselineId = await captureBaseline(request, repoId);
+  await page.goto('/#/policy');
+  await expect(page.getByRole('heading', { level: 1, name: 'Policy & system' })).toBeVisible();
+  const requests: string[] = [];
+  page.on('request', (requestEvent) => {
+    const url = new URL(requestEvent.url());
+    if (url.pathname.startsWith('/api/')) {
+      requests.push(`${requestEvent.method()} ${url.pathname}`);
+    }
+  });
+  await createRunViaApi(request, repoId, baselineId, 'node verify.mjs');
+  await page.waitForTimeout(500);
+  expect(requests).toEqual([]);
+});
+
+test('ignores stale baseline responses when switching repositories quickly', async ({
+  page,
+  request,
+}) => {
+  const first = createRepo('race-first');
+  const second = createRepo('race-second');
+  const firstRepoId = await registerRepo(request, first.repo.root);
+  const secondRepoId = await registerRepo(request, second.repo.root);
+  const firstBaselineId = await captureBaseline(request, firstRepoId);
+  const secondBaselineId = await captureBaseline(request, secondRepoId);
+
+  await page.goto('/#/');
+  await page.route(`**/api/baselines?repoId=${firstRepoId}&limit=100`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  await page
+    .getByRole('button', { name: /Start verification/ })
+    .first()
+    .click();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('#run-repo').selectOption(secondRepoId);
+  await expect(dialog.locator('select[name="baselineId"]')).toBeEnabled();
+  await expect(dialog.locator('select[name="baselineId"]')).toHaveValue(secondBaselineId);
+  await page.waitForTimeout(800);
+  await expect(dialog.locator('select[name="baselineId"]')).toHaveValue(secondBaselineId);
+  expect(firstBaselineId).not.toBe(secondBaselineId);
   await page.keyboard.press('Escape');
 });

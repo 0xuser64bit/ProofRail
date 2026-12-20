@@ -6,6 +6,8 @@ import {
   VERIFICATION_META,
   KIND_META,
   api,
+  apiCached,
+  apiText,
   badge,
   copyText,
   formatBytes,
@@ -15,6 +17,7 @@ import {
   getStored,
   html,
   icons,
+  invalidateApiCache,
   isAbortError,
   kindBadge,
   openDialog,
@@ -45,12 +48,14 @@ const state = {
   token: 0,
   controller: null,
   lastHtml: '',
-  refreshTimer: null,
   loadingTimer: null,
+  refreshController: null,
+  refreshToken: 0,
   eventSource: null,
   sseState: 'connecting',
   hadConnection: false,
   eventRefreshTimer: null,
+  dialogOpening: false,
   baselineFiles: {
     baselineId: null,
     query: '',
@@ -67,6 +72,14 @@ const state = {
     notes: new Map(),
   },
 };
+
+let baselineLoadController = null;
+let baselineLoadSequence = 0;
+
+function invalidateLedgerCaches() {
+  invalidateApiCache('/api/repos');
+  invalidateApiCache('/api/baselines');
+}
 
 const FILE_KIND_OPTIONS = [
   'test',
@@ -231,7 +244,12 @@ function errorPanel(title, description) {
       <h2>${title}</h2>
       <p>${description}</p>
       <div class="form-actions">
-        <button type="button" class="btn btn-primary" data-action="retry-view">
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-action="retry-view"
+          data-focus-key="retry-view"
+        >
           ${icons.refresh}Try again
         </button>
         <a class="btn" href="#/">Back to overview</a>
@@ -262,6 +280,7 @@ function findingSummary(run) {
     ['high', counts.high],
     ['medium', counts.medium],
     ['low', counts.low],
+    ['info', counts.info],
   ].filter(([, count]) => count > 0);
   if (entries.length === 0) {
     return html`<span class="muted">None</span>`;
@@ -285,6 +304,7 @@ function copyControl(value, label, display) {
         class="copy-btn"
         data-action="copy"
         data-copy="${value}"
+        data-focus-key="copy:${label}"
         aria-label="Copy ${label}"
         title="Copy ${label}"
       >
@@ -324,7 +344,7 @@ function runTable(
                   <td>
                     ${statusBadge(run.status)}
                     <span class="cell-sub"
-                      >${run.verificationStatus}${run.verificationDurationMs !== null ? ` · ${formatDuration(run.verificationDurationMs)}` : ''}</span
+                      >${VERIFICATION_META[run.verificationStatus]?.label ?? run.verificationStatus}${run.verificationDurationMs !== null ? ` · ${formatDuration(run.verificationDurationMs)}` : ''}</span
                     >
                   </td>
                   <td>${findingSummary(run)}</td>
@@ -417,8 +437,8 @@ function renderOverview(data) {
               <div>
                 <p class="banner-title">Sandbox confinement is unavailable</p>
                 <p class="banner-text">
-                  Verification runs will fail closed until ${sandbox.detail}. Baselines and evidence
-                  review still work.
+                  Verification runs fail closed: ${sandbox.detail}. Baselines and evidence review
+                  still work.
                 </p>
               </div>
             </div>
@@ -568,7 +588,10 @@ function renderOverview(data) {
 async function loadRuns({ query, signal }) {
   const status = query.get('status') ?? '';
   const repoId = query.get('repo') ?? '';
-  const offset = Math.max(0, Number.parseInt(query.get('offset') ?? '0', 10) || 0);
+  const offset = Math.min(
+    1_000_000,
+    Math.max(0, Number.parseInt(query.get('offset') ?? '0', 10) || 0),
+  );
   const params = new URLSearchParams();
   params.set('limit', '50');
   if (status) params.set('status', status);
@@ -576,7 +599,7 @@ async function loadRuns({ query, signal }) {
   params.set('offset', String(offset));
   const [page, repos] = await Promise.all([
     api(`/api/runs?${params.toString()}`, { signal }),
-    api('/api/repos', { signal }),
+    apiCached('/api/repos', { signal, cacheMs: 5000 }),
   ]);
   return { page, repos: repos.items, status, repoId, offset };
 }
@@ -593,7 +616,8 @@ function renderRuns({ page, repos, status, repoId, offset }) {
     ['approved', 'Approved'],
     ['rejected', 'Rejected'],
   ];
-  const start = page.total === 0 ? 0 : offset + 1;
+  const outOfRange = page.items.length === 0 && page.total > 0 && offset > 0;
+  const start = page.items.length === 0 ? 0 : offset + 1;
   const end = offset + page.items.length;
   const filtered = status !== '' || repoId !== '';
   return html`
@@ -631,31 +655,49 @@ function renderRuns({ page, repos, status, repoId, offset }) {
           )}
         </select>
       </div>
-      ${filtered ? html`<a class="btn btn-ghost" href="#/runs">Clear filters</a>` : ''}
+      ${
+        filtered
+          ? html`<a class="btn btn-ghost" href="#/runs" data-focus-key="clear-run-filters">
+              Clear filters
+            </a>`
+          : ''
+      }
       <span class="filters-count">
         ${
           page.total === 0
             ? 'No matching runs'
-            : `Showing ${String(start)}–${String(end)} of ${String(page.total)}`
+            : outOfRange
+              ? `Page ${String(Math.floor(offset / page.limit) + 1)} is empty`
+              : `Showing ${String(start)}–${String(end)} of ${String(page.total)}`
         }
       </span>
     </form>
     <section class="panel" aria-label="Verification runs">
       <div class="panel-body flush">
         ${runTable(page.items, {
-          emptyTitle: filtered ? 'No runs match these filters' : 'No verification runs yet',
-          emptyText: filtered
-            ? 'Try clearing the filters or start a new verification.'
-            : 'Start a verification to snapshot a candidate, check test integrity, and run the command in confinement.',
-          action: filtered
-            ? html`<a class="btn" href="#/runs">Clear filters</a>`
-            : html`<button type="button" class="btn btn-primary" data-action="open-run-dialog">
-                Start verification
-              </button>`,
+          emptyTitle: outOfRange
+            ? 'No runs on this page'
+            : filtered
+              ? 'No runs match these filters'
+              : 'No verification runs yet',
+          emptyText: outOfRange
+            ? 'The requested page is past the end of the ledger.'
+            : filtered
+              ? 'Try clearing the filters or start a new verification.'
+              : 'Start a verification to snapshot a candidate, check test integrity, and run the command in confinement.',
+          action: outOfRange
+            ? html`<button type="button" class="btn" data-action="runs-page" data-offset="0">
+                First page
+              </button>`
+            : filtered
+              ? html`<a class="btn" href="#/runs">Clear filters</a>`
+              : html`<button type="button" class="btn btn-primary" data-action="open-run-dialog">
+                  Start verification
+                </button>`,
         })}
       </div>
       ${
-        page.total > page.limit
+        page.total > page.limit || offset > 0
           ? html`
               <div class="pagination">
                 <span class="pagination-info">
@@ -666,6 +708,7 @@ function renderRuns({ page, repos, status, repoId, offset }) {
                     type="button"
                     class="btn btn-sm"
                     data-action="runs-page"
+                    data-focus-key="runs-prev"
                     data-offset="${String(Math.max(0, offset - page.limit))}"
                     ${offset <= 0 ? raw('disabled') : ''}
                   >
@@ -675,6 +718,7 @@ function renderRuns({ page, repos, status, repoId, offset }) {
                     type="button"
                     class="btn btn-sm"
                     data-action="runs-page"
+                    data-focus-key="runs-next"
                     data-offset="${String(offset + page.limit)}"
                     ${!page.hasMore ? raw('disabled') : ''}
                   >
@@ -700,7 +744,14 @@ function traceStepState(run, stepKey) {
   }
   const step = run.steps.find((entry) => entry.step === stepKey);
   if (step?.status === 'failed') {
-    return { state: 'failed', detail: step.detail?.cancelled ? 'Cancelled' : 'Failed' };
+    if (step.detail?.cancelled) {
+      return { state: 'failed', detail: 'Cancelled' };
+    }
+    return {
+      state: 'failed',
+      detail:
+        typeof step.detail?.errorCode === 'string' ? `Failed (${step.detail.errorCode})` : 'Failed',
+    };
   }
   if (step?.status === 'completed') {
     if (stepKey === 'prepare') {
@@ -745,6 +796,9 @@ function traceStepState(run, stepKey) {
   if (run.status === 'running' && run.stage === stepKey) {
     return { state: 'active', detail: 'Running' };
   }
+  if (run.status === 'cancelled' || run.status === 'failed' || run.status === 'rejected') {
+    return { state: 'skipped', detail: 'Not run' };
+  }
   return { state: 'pending', detail: 'Waiting' };
 }
 
@@ -762,7 +816,9 @@ function renderSignalTrace(run) {
                 ? 'Failed'
                 : stepState === 'waiting'
                   ? 'Needs decision'
-                  : 'Waiting';
+                  : stepState === 'skipped'
+                    ? 'Not run'
+                    : 'Waiting';
         return html`
           <li class="trace-step is-${stepState}">
             <div class="trace-label">
@@ -962,7 +1018,10 @@ function renderFindings(run) {
                 </div>
                 <div class="finding-path">${finding.path}</div>
                 <p class="finding-msg">${finding.message}</p>
-                <details class="evidence">
+                <details
+                  class="evidence"
+                  data-detail-key="finding:${finding.ruleId}:${finding.path}"
+                >
                   <summary>Rule evidence</summary>
                   <pre class="code">${JSON.stringify(finding.evidence, null, 2)}</pre>
                 </details>
@@ -1103,7 +1162,7 @@ function renderEvidence(run) {
                             sha256 ${shortHash(item.digest, 16)} · ${formatDateTime(item.createdAt)}
                           </span>
                         </div>
-                        <details class="evidence">
+                        <details class="evidence" data-detail-key="evidence:${item.id}">
                           <summary>Recorded payload</summary>
                           <pre class="code">${JSON.stringify(item.payload, null, 2)}</pre>
                         </details>
@@ -1145,6 +1204,7 @@ function renderArtifacts(run) {
                     type="button"
                     class="btn btn-sm"
                     data-action="view-artifact"
+                    data-focus-key="view-artifact:${artifact.kind}"
                     data-run-id="${run.id}"
                     data-kind="${artifact.kind}"
                     data-filename="${artifact.filename}"
@@ -1153,6 +1213,7 @@ function renderArtifacts(run) {
                   </button>
                   <a
                     class="btn btn-sm"
+                    data-focus-key="download-artifact:${artifact.kind}"
                     href="/api/runs/${encodeURIComponent(run.id)}/artifacts/${encodeURIComponent(artifact.kind)}"
                     download="${artifact.filename}"
                   >
@@ -1222,10 +1283,22 @@ ${noteValue}</textarea>
           </p>
         </div>
         <div class="form-actions">
-          <button type="submit" class="btn btn-primary" name="decision" value="approved">
+          <button
+            type="submit"
+            class="btn btn-primary"
+            name="decision"
+            value="approved"
+            data-focus-key="approve-run"
+          >
             ${icons.check}Approve run
           </button>
-          <button type="submit" class="btn btn-danger" name="decision" value="rejected">
+          <button
+            type="submit"
+            class="btn btn-danger"
+            name="decision"
+            value="rejected"
+            data-focus-key="reject-run"
+          >
             Reject
           </button>
         </div>
@@ -1287,6 +1360,7 @@ ${noteValue}</textarea>
                         type="button"
                         class="btn btn-primary"
                         data-action="promote-run"
+                        data-focus-key="promote-run"
                         data-run-id="${run.id}"
                       >
                         ${icons.flag}Generate draft bundle
@@ -1295,6 +1369,7 @@ ${noteValue}</textarea>
                         type="button"
                         class="btn btn-primary"
                         data-action="view-artifact"
+                        data-focus-key="view-draft-package"
                         data-run-id="${run.id}"
                         data-kind="draft-pr"
                         data-filename="draft-pr.md"
@@ -1310,7 +1385,13 @@ ${noteValue}</textarea>
         canRetry
           ? html`
               <div class="form-actions mt-14">
-                <button type="button" class="btn" data-action="retry-run" data-run-id="${run.id}">
+                <button
+                  type="button"
+                  class="btn"
+                  data-action="retry-run"
+                  data-focus-key="retry-run"
+                  data-run-id="${run.id}"
+                >
                   ${icons.refresh}Retry run
                 </button>
               </div>
@@ -1325,6 +1406,7 @@ ${noteValue}</textarea>
                   type="button"
                   class="btn btn-danger"
                   data-action="cancel-run"
+                  data-focus-key="cancel-run"
                   data-run-id="${run.id}"
                 >
                   Cancel run
@@ -1430,13 +1512,28 @@ function renderRunDetail(run) {
   `;
 }
 
-async function loadBaselines({ signal }) {
-  const page = await api('/api/baselines?limit=100', { signal });
-  return page;
+async function loadBaselines({ query, signal }) {
+  const offset = Math.min(
+    1_000_000,
+    Math.max(0, Number.parseInt(query.get('offset') ?? '0', 10) || 0),
+  );
+  const params = new URLSearchParams();
+  params.set('limit', '100');
+  if (offset > 0) {
+    params.set('offset', String(offset));
+  }
+  const page = await apiCached(`/api/baselines?${params.toString()}`, {
+    signal,
+    cacheMs: 3000,
+  });
+  return { page, offset };
 }
 
-function renderBaselines(data) {
-  const items = data.items;
+function renderBaselines({ page, offset }) {
+  const items = page.items;
+  const outOfRange = items.length === 0 && page.total > 0 && offset > 0;
+  const start = items.length === 0 ? 0 : offset + 1;
+  const end = offset + items.length;
   return html`
     ${pageHeader({
       title: 'Trusted baselines',
@@ -1452,17 +1549,30 @@ function renderBaselines(data) {
       <div class="panel-body flush">
         ${
           items.length === 0
-            ? emptyState(
-                'No trusted baselines yet',
-                'Capture a baseline from a git ref before repair begins. The manifest becomes the immutable reference for every integrity check.',
-                html`<button
-                  type="button"
-                  class="btn btn-primary"
-                  data-action="open-baseline-dialog"
-                >
-                  Capture baseline
-                </button>`,
-              )
+            ? outOfRange
+              ? emptyState(
+                  'No baselines on this page',
+                  'The requested page is past the end of the baseline ledger.',
+                  html`<button
+                    type="button"
+                    class="btn"
+                    data-action="baselines-page"
+                    data-offset="0"
+                  >
+                    First page
+                  </button>`,
+                )
+              : emptyState(
+                  'No trusted baselines yet',
+                  'Capture a baseline from a git ref before repair begins. The manifest becomes the immutable reference for every integrity check.',
+                  html`<button
+                    type="button"
+                    class="btn btn-primary"
+                    data-action="open-baseline-dialog"
+                  >
+                    Capture baseline
+                  </button>`,
+                )
             : html`
                 <div class="table-wrap">
                   <table class="ledger">
@@ -1505,6 +1615,43 @@ function renderBaselines(data) {
               `
         }
       </div>
+      ${
+        page.total > page.limit || offset > 0
+          ? html`
+              <div class="pagination">
+                <span class="pagination-info">
+                  ${
+                    items.length === 0
+                      ? `Page ${String(Math.floor(offset / page.limit) + 1)} is empty`
+                      : `Showing ${String(start)}–${String(end)} of ${String(page.total)}`
+                  }
+                </span>
+                <div class="pagination-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-action="baselines-page"
+                    data-focus-key="baselines-prev"
+                    data-offset="${String(Math.max(0, offset - page.limit))}"
+                    ${offset <= 0 ? raw('disabled') : ''}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-action="baselines-page"
+                    data-focus-key="baselines-next"
+                    data-offset="${String(offset + page.limit)}"
+                    ${offset + items.length >= page.total ? raw('disabled') : ''}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            `
+          : ''
+      }
     </section>
   `;
 }
@@ -1514,11 +1661,13 @@ async function fetchBaselineFiles(baselineId, { signal } = {}) {
   const params = new URLSearchParams();
   params.set('limit', String(files.limit));
   params.set('offset', String(files.offset));
-  if (files.query.length > 0) params.set('q', files.query);
+  const query = files.query.trim();
+  if (query.length > 0) params.set('q', query);
   if (files.kind.length > 0) params.set('kind', files.kind);
-  return await api(`/api/baselines/${encodeURIComponent(baselineId)}/files?${params.toString()}`, {
-    signal,
-  });
+  return await apiCached(
+    `/api/baselines/${encodeURIComponent(baselineId)}/files?${params.toString()}`,
+    { signal, cacheMs: 10000 },
+  );
 }
 
 async function loadBaselineDetail({ params, signal }) {
@@ -1537,7 +1686,10 @@ async function loadBaselineDetail({ params, signal }) {
     filesState.error = null;
   }
   const [baseline, files] = await Promise.all([
-    api(`/api/baselines/${encodeURIComponent(baselineId)}`, { signal }),
+    apiCached(`/api/baselines/${encodeURIComponent(baselineId)}`, {
+      signal,
+      cacheMs: 60000,
+    }),
     fetchBaselineFiles(baselineId, { signal }),
   ]);
   filesState.data = files;
@@ -1551,7 +1703,12 @@ function renderBaselineFilesPanel() {
       <div class="error-state" role="alert">
         <h2>Could not load manifest files</h2>
         <p>${filesState.error}</p>
-        <button type="button" class="btn" data-action="retry-baseline-files">
+        <button
+          type="button"
+          class="btn"
+          data-action="retry-baseline-files"
+          data-focus-key="retry-baseline-files"
+        >
           ${icons.refresh}Try again
         </button>
       </div>
@@ -1561,7 +1718,25 @@ function renderBaselineFilesPanel() {
   if (page === null) {
     return html`<div class="inline-loading" role="status">Loading manifest…</div>`;
   }
+  const hasFilters = filesState.query.trim().length > 0 || filesState.kind.length > 0;
+  const outOfRange = page.items.length === 0 && page.total > 0 && filesState.offset > 0;
   if (page.items.length === 0) {
+    if (outOfRange) {
+      return emptyState(
+        'No files on this page',
+        'The requested page is past the end of this manifest.',
+        html`<button type="button" class="btn" data-action="baseline-files-page" data-offset="0">
+          First page
+        </button>`,
+      );
+    }
+    if (!hasFilters) {
+      return emptyState(
+        'No files in this manifest',
+        'The captured commit contains no tracked files.',
+        '',
+      );
+    }
     return emptyState(
       'No matching files',
       'No files in this baseline match the current search and kind filters.',
@@ -1570,7 +1745,7 @@ function renderBaselineFilesPanel() {
       </button>`,
     );
   }
-  const start = page.total === 0 ? 0 : page.offset + 1;
+  const start = page.offset + 1;
   const end = page.offset + page.items.length;
   return html`
     <div class="table-wrap">
@@ -1621,6 +1796,7 @@ function renderBaselineFilesPanel() {
           type="button"
           class="btn btn-sm"
           data-action="baseline-files-page"
+          data-focus-key="baseline-files-prev"
           data-offset="${String(Math.max(0, filesState.offset - filesState.limit))}"
           ${filesState.offset <= 0 ? raw('disabled') : ''}
         >
@@ -1630,6 +1806,7 @@ function renderBaselineFilesPanel() {
           type="button"
           class="btn btn-sm"
           data-action="baseline-files-page"
+          data-focus-key="baseline-files-next"
           data-offset="${String(filesState.offset + filesState.limit)}"
           ${!page.hasMore ? raw('disabled') : ''}
         >
@@ -1729,7 +1906,7 @@ function renderBaselineDetail({ baseline }) {
 }
 
 async function loadRepositories({ signal }) {
-  return await api('/api/repos', { signal });
+  return await apiCached('/api/repos', { signal, cacheMs: 5000 });
 }
 
 function renderRepositories(data) {
@@ -1841,7 +2018,7 @@ function renderRepositories(data) {
 
 async function loadPolicy({ signal }) {
   const [policy, health] = await Promise.all([
-    api('/api/policy', { signal }),
+    apiCached('/api/policy', { signal, cacheMs: 60000 }),
     api('/api/health', { signal }),
   ]);
   return { policy, health };
@@ -1989,12 +2166,30 @@ const VIEWS = {
 /* Rendering lifecycle                                                 */
 /* ------------------------------------------------------------------ */
 
+function buildFocusPath(element) {
+  const parts = [];
+  let current = element;
+  while (current !== null && current !== main && current.parentElement !== null) {
+    const index = [...current.parentElement.children].indexOf(current);
+    parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${String(index + 1)})`);
+    current = current.parentElement;
+  }
+  return parts.join(' > ');
+}
+
 function captureFocus() {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !main.contains(active)) {
     return null;
   }
-  const info = { id: active.id, tag: active.tagName };
+  const info = {
+    id: active.id,
+    tag: active.tagName,
+    focusKey: active.dataset.focusKey ?? null,
+    path: buildFocusPath(active),
+    selectionStart: null,
+    selectionEnd: null,
+  };
   if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
     info.selectionStart = active.selectionStart;
     info.selectionEnd = active.selectionEnd;
@@ -2004,16 +2199,41 @@ function captureFocus() {
 
 function restoreFocus(info) {
   if (info === null) {
-    return;
+    return false;
   }
   let target = info.id ? document.getElementById(info.id) : null;
-  if (target === null || !main.contains(target)) {
-    return;
+  if ((target === null || !main.contains(target)) && info.focusKey !== null) {
+    try {
+      target = main.querySelector(`[data-focus-key="${CSS.escape(info.focusKey)}"]`);
+    } catch {
+      target = null;
+    }
+  }
+  if (
+    (target === null || !main.contains(target)) &&
+    info.id.length === 0 &&
+    info.focusKey === null &&
+    info.path.length > 0
+  ) {
+    try {
+      const candidate = main.querySelector(info.path);
+      if (candidate instanceof HTMLElement && candidate.tagName === info.tag) {
+        target = candidate;
+      }
+    } catch {
+      target = null;
+    }
+  }
+  if (!(target instanceof HTMLElement) || !main.contains(target)) {
+    return false;
   }
   target.focus({ preventScroll: true });
+  if (document.activeElement !== target) {
+    return false;
+  }
   if (
-    info.selectionStart !== null &&
-    info.selectionEnd !== null &&
+    typeof info.selectionStart === 'number' &&
+    typeof info.selectionEnd === 'number' &&
     (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
   ) {
     try {
@@ -2022,23 +2242,51 @@ function restoreFocus(info) {
       // Some input types do not support selection ranges.
     }
   }
+  return true;
 }
 
-function applyViewHtml(fragment, { focusInfo = null, scrollTop = false, focusMain = false }) {
+function captureOpenDetails() {
+  const keys = new Set();
+  for (const detail of main.querySelectorAll('details[data-detail-key]')) {
+    if (detail instanceof HTMLDetailsElement && detail.open && detail.dataset.detailKey) {
+      keys.add(detail.dataset.detailKey);
+    }
+  }
+  return keys;
+}
+
+function restoreOpenDetails(keys) {
+  for (const detail of main.querySelectorAll('details[data-detail-key]')) {
+    if (
+      detail instanceof HTMLDetailsElement &&
+      detail.dataset.detailKey &&
+      keys.has(detail.dataset.detailKey)
+    ) {
+      detail.open = true;
+    }
+  }
+}
+
+function applyViewHtml(
+  fragment,
+  { focusInfo = null, scrollTop = false, focusMain = false, detailsKeys = null } = {},
+) {
   const value =
     fragment instanceof Object && 'value' in fragment ? fragment.value : String(fragment);
   if (value !== state.lastHtml) {
     renderHtml(main, fragment);
     state.lastHtml = value;
+    if (detailsKeys !== null) {
+      restoreOpenDetails(detailsKeys);
+    }
   }
-  if (focusInfo !== null) {
-    restoreFocus(focusInfo);
+  const hadFocus = focusInfo !== null;
+  const restored = hadFocus ? restoreFocus(focusInfo) : false;
+  if (!restored && (focusMain || hadFocus)) {
+    main.focus({ preventScroll: true });
   }
   if (scrollTop) {
     window.scrollTo(0, 0);
-  }
-  if (focusMain) {
-    main.focus({ preventScroll: true });
   }
 }
 
@@ -2049,19 +2297,26 @@ function clearLoadingTimer() {
   }
 }
 
-async function renderRoute({ focusMain = false } = {}) {
+async function renderRoute({ focusMain = false, focusInfo = null } = {}) {
   clearLoadingTimer();
   clearBaselinePanelLoading();
   if (baselineSearchTimer !== null) {
     window.clearTimeout(baselineSearchTimer);
     baselineSearchTimer = null;
   }
-  if (state.refreshTimer !== null) {
-    window.clearTimeout(state.refreshTimer);
-    state.refreshTimer = null;
+  if (state.eventRefreshTimer !== null) {
+    window.clearTimeout(state.eventRefreshTimer);
+    state.eventRefreshTimer = null;
   }
+  if (state.refreshController !== null) {
+    state.refreshController.abort();
+    state.refreshController = null;
+  }
+  state.refreshToken += 1;
   const route = parseHash();
   const previousPath = state.route?.path;
+  const samePath = previousPath === route.path;
+  const focusAtStart = focusInfo;
   const definition = resolveRoute(route);
   state.route = { ...route, ...definition };
   updateNav(definition.nav);
@@ -2083,9 +2338,11 @@ async function renderRoute({ focusMain = false } = {}) {
   if (definition.id === 'not-found') {
     state.data = null;
     main.removeAttribute('aria-busy');
+    const appliedFocus = samePath ? focusAtStart : null;
     applyViewHtml(VIEWS['not-found'].render(), {
       scrollTop: previousPath !== route.path,
       focusMain,
+      focusInfo: appliedFocus,
     });
     return;
   }
@@ -2114,10 +2371,12 @@ async function renderRoute({ focusMain = false } = {}) {
     main.removeAttribute('aria-busy');
     state.data = data;
     const fragment = viewDef.render(data);
+    const appliedFocus = samePath ? focusAtStart : null;
     state.lastHtml = '';
     applyViewHtml(fragment, {
       scrollTop: previousPath !== route.path,
       focusMain,
+      focusInfo: appliedFocus,
     });
   } catch (error) {
     if (isAbortError(error) || state.token !== token) {
@@ -2136,10 +2395,16 @@ async function renderRoute({ focusMain = false } = {}) {
     state.lastHtml = '';
     renderHtml(main, errorPanel(title, description));
     state.lastHtml = main.innerHTML;
+    if (previousPath !== route.path) {
+      window.scrollTo(0, 0);
+    }
+    if (focusMain) {
+      main.focus({ preventScroll: true });
+    }
   }
 }
 
-async function refreshRoute({ silent = true } = {}) {
+async function refreshRoute({ silent = true, focusMain = false } = {}) {
   if (state.route === null) {
     return;
   }
@@ -2150,32 +2415,48 @@ async function refreshRoute({ silent = true } = {}) {
     return;
   }
   if (!silent) {
-    await renderRoute({ focusMain: false });
+    await renderRoute({ focusMain });
     return;
   }
-  const controller = new AbortController();
   const token = state.token;
-  const focusInfo = captureFocus();
+  const refreshToken = ++state.refreshToken;
+  if (state.refreshController !== null) {
+    state.refreshController.abort();
+  }
+  const controller = new AbortController();
+  state.refreshController = controller;
+  const routeHash = window.location.hash;
   try {
-    const data = await VIEWS[definition.id].load({
+    const data = await viewDef.load({
       signal: controller.signal,
       params: definition.params ?? {},
       query: route.query,
       route,
     });
-    if (state.token !== token || parseHash().path !== route.path) {
+    if (
+      state.token !== token ||
+      state.refreshToken !== refreshToken ||
+      controller.signal.aborted ||
+      window.location.hash !== routeHash
+    ) {
       return;
     }
     state.data = data;
-    const fragment = VIEWS[definition.id].render(data);
-    applyViewHtml(fragment, { focusInfo });
+    const fragment = viewDef.render(data);
+    const focusInfo = captureFocus();
+    const detailsKeys = captureOpenDetails();
+    applyViewHtml(fragment, { focusInfo, detailsKeys });
   } catch (error) {
-    if (isAbortError(error)) {
+    if (isAbortError(error) || state.refreshToken !== refreshToken) {
       return;
     }
     if (error instanceof ApiError && error.status === 404 && state.token === token) {
       // Resource disappeared; re-render to show the not-found state.
       await renderRoute({ focusMain: false });
+    }
+  } finally {
+    if (state.refreshController === controller) {
+      state.refreshController = null;
     }
   }
 }
@@ -2206,6 +2487,9 @@ function scheduleRefreshDelayed(delay = 90) {
 
 function connectEvents() {
   if (state.eventSource !== null) {
+    state.eventSource.onopen = null;
+    state.eventSource.onerror = null;
+    state.eventSource.onmessage = null;
     state.eventSource.close();
   }
   setLiveState('connecting');
@@ -2213,15 +2497,22 @@ function connectEvents() {
   state.eventSource = source;
 
   source.onopen = () => {
+    if (state.eventSource !== source) {
+      return;
+    }
     const reconnected = state.hadConnection;
     state.hadConnection = true;
     setLiveState('online');
     if (reconnected) {
+      invalidateLedgerCaches();
       scheduleRefreshDelayed(10);
     }
   };
 
   source.onerror = () => {
+    if (state.eventSource !== source) {
+      return;
+    }
     if (navigator.onLine === false) {
       setLiveState('offline');
     } else {
@@ -2230,6 +2521,9 @@ function connectEvents() {
   };
 
   source.onmessage = (message) => {
+    if (state.eventSource !== source) {
+      return;
+    }
     let event;
     try {
       event = JSON.parse(message.data);
@@ -2241,6 +2535,37 @@ function connectEvents() {
     }
     handleServerEvent(event);
   };
+}
+
+const RUN_EVENT_TYPES = new Set([
+  'run.created',
+  'run.updated',
+  'run.finished',
+  'run.decided',
+  'run.cancel_requested',
+  'run.promoted',
+  'run.promotion_queued',
+  'run.promotion_failed',
+]);
+
+function routeNeedsRefresh(type, payload) {
+  const route = state.route;
+  if (route === null) {
+    return false;
+  }
+  if (type === 'repository.created') {
+    return route.id === 'overview' || route.id === 'repos' || route.id === 'runs';
+  }
+  if (type === 'baseline.created') {
+    return route.id === 'overview' || route.id === 'repos' || route.id === 'baselines';
+  }
+  if (RUN_EVENT_TYPES.has(type)) {
+    if (route.id === 'run-detail') {
+      return route.params?.runId === payload.runId;
+    }
+    return route.id === 'overview' || route.id === 'runs' || route.id === 'repos';
+  }
+  return false;
 }
 
 function handleServerEvent(event) {
@@ -2258,18 +2583,15 @@ function handleServerEvent(event) {
       );
     }
   }
-  if (
-    type === 'run.created' ||
-    type === 'run.updated' ||
-    type === 'run.finished' ||
-    type === 'run.decided' ||
-    type === 'run.cancel_requested' ||
-    type === 'run.promoted' ||
-    type === 'run.promotion_queued' ||
-    type === 'run.promotion_failed' ||
-    type === 'repository.created' ||
-    type === 'baseline.created'
-  ) {
+  if (type === 'repository.created') {
+    invalidateApiCache('/api/repos');
+  } else if (type === 'baseline.created') {
+    invalidateApiCache('/api/repos');
+    invalidateApiCache('/api/baselines');
+  } else if (RUN_EVENT_TYPES.has(type)) {
+    invalidateApiCache('/api/repos');
+  }
+  if (routeNeedsRefresh(type, payload)) {
     scheduleRefresh();
   }
 }
@@ -2285,8 +2607,8 @@ function closeTopDialog() {
   }
 }
 
-async function openAddRepoDialog() {
-  const ref = openDialog({
+function openAddRepoDialog() {
+  openDialog({
     title: 'Add repository',
     description:
       'Register a local git repository. Proofrail reads repository files locally and never uploads them.',
@@ -2312,77 +2634,87 @@ async function openAddRepoDialog() {
       </form>
     `,
   });
-  void ref;
 }
 
 async function openBaselineDialog(presetRepoId) {
-  let repos;
+  if (state.dialogOpening) {
+    return;
+  }
+  state.dialogOpening = true;
   try {
-    repos = (await api('/api/repos')).items;
-  } catch (error) {
-    showToast(error instanceof ApiError ? error.message : 'Unable to load repositories.', 'error');
-    return;
+    let repos;
+    try {
+      repos = (await apiCached('/api/repos', { cacheMs: 5000 })).items;
+    } catch (error) {
+      showToast(
+        error instanceof ApiError ? error.message : 'Unable to load repositories.',
+        'error',
+      );
+      return;
+    }
+    if (repos.length === 0) {
+      showToast('Register a repository before capturing a baseline.', 'info');
+      navigate('#/repos');
+      return;
+    }
+    const selectedRepoId = presetRepoId ?? repos[0].id;
+    const presetRepo = repos.find((repo) => repo.id === selectedRepoId);
+    if (presetRepoId !== undefined && presetRepo === undefined) {
+      showToast('Repository not found.', 'error');
+      return;
+    }
+    openDialog({
+      title: 'Capture trusted baseline',
+      description:
+        'Snapshot tests, configuration, CI and quality gates from a git commit. Local .env files are never included.',
+      body: html`
+        <form data-form="capture-baseline" novalidate>
+          <div class="field">
+            <label for="baseline-repo">Repository</label>
+            ${
+              presetRepo !== undefined
+                ? html`
+                    <input type="hidden" name="repoId" value="${presetRepo.id}" />
+                    <input id="baseline-repo" type="text" value="${presetRepo.name}" disabled />
+                  `
+                : html`
+                    <select id="baseline-repo" name="repoId">
+                      ${repos.map(
+                        (repo) =>
+                          html`<option
+                            value="${repo.id}"
+                            ${repo.id === selectedRepoId ? raw('selected') : ''}
+                          >
+                            ${repo.name}
+                          </option>`,
+                      )}
+                    </select>
+                  `
+            }
+          </div>
+          <div class="field">
+            <label for="baseline-ref">Git ref</label>
+            <input
+              id="baseline-ref"
+              name="ref"
+              type="text"
+              value="HEAD"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="field-hint">Commit, branch, or tag. Resolves to an immutable commit SHA.</p>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Capture baseline</button>
+            <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
+          </div>
+        </form>
+      `,
+    });
+  } finally {
+    state.dialogOpening = false;
   }
-  if (repos.length === 0) {
-    showToast('Register a repository before capturing a baseline.', 'info');
-    navigate('#/repos');
-    return;
-  }
-  const selectedRepoId = presetRepoId ?? repos[0].id;
-  const presetRepo = repos.find((repo) => repo.id === selectedRepoId);
-  if (presetRepoId !== undefined && presetRepo === undefined) {
-    showToast('Repository not found.', 'error');
-    return;
-  }
-  openDialog({
-    title: 'Capture trusted baseline',
-    description:
-      'Snapshot tests, configuration, CI and quality gates from a git commit. Local .env files are never included.',
-    body: html`
-      <form data-form="capture-baseline" novalidate>
-        <div class="field">
-          <label for="baseline-repo">Repository</label>
-          ${
-            presetRepo !== undefined
-              ? html`
-                  <input type="hidden" name="repoId" value="${presetRepo.id}" />
-                  <input id="baseline-repo" type="text" value="${presetRepo.name}" disabled />
-                `
-              : html`
-                  <select id="baseline-repo" name="repoId">
-                    ${repos.map(
-                      (repo) =>
-                        html`<option
-                          value="${repo.id}"
-                          ${repo.id === selectedRepoId ? raw('selected') : ''}
-                        >
-                          ${repo.name}
-                        </option>`,
-                    )}
-                  </select>
-                `
-          }
-        </div>
-        <div class="field">
-          <label for="baseline-ref">Git ref</label>
-          <input
-            id="baseline-ref"
-            name="ref"
-            type="text"
-            value="HEAD"
-            required
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <p class="field-hint">Commit, branch, or tag. Resolves to an immutable commit SHA.</p>
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary">Capture baseline</button>
-          <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
-        </div>
-      </form>
-    `,
-  });
 }
 
 function repositoryOptionsHtml(repos, selectedId) {
@@ -2400,10 +2732,23 @@ async function populateRunDialogBaselines(dialog, repoId, selectBaselineId = nul
   const select = form.querySelector('select[name="baselineId"]');
   const note = form.querySelector('#run-baseline-note');
   if (!(select instanceof HTMLSelectElement) || note === null) return;
+  if (baselineLoadController !== null) {
+    baselineLoadController.abort();
+  }
+  const sequence = ++baselineLoadSequence;
+  const controller = new AbortController();
+  baselineLoadController = controller;
   select.disabled = true;
   select.innerHTML = '<option value="">Loading baselines…</option>';
+  note.textContent = 'Loading baselines…';
   try {
-    const page = await api(`/api/baselines?repoId=${encodeURIComponent(repoId)}&limit=100`);
+    const page = await apiCached(`/api/baselines?repoId=${encodeURIComponent(repoId)}&limit=100`, {
+      signal: controller.signal,
+      cacheMs: 5000,
+    });
+    if (sequence !== baselineLoadSequence || controller.signal.aborted || !dialog.isConnected) {
+      return;
+    }
     const items = page.items;
     if (items.length === 0) {
       select.innerHTML = '<option value="">No trusted baseline yet</option>';
@@ -2437,125 +2782,144 @@ async function populateRunDialogBaselines(dialog, repoId, selectBaselineId = nul
     select.disabled = false;
     note.textContent = `${pluralize(items.length, 'baseline')} available for this repository.`;
   } catch (error) {
+    if (isAbortError(error) || sequence !== baselineLoadSequence || !dialog.isConnected) {
+      return;
+    }
     select.innerHTML = '<option value="">Unable to load baselines</option>';
     select.disabled = true;
     note.textContent = error instanceof ApiError ? error.message : 'Unable to load baselines.';
+  } finally {
+    if (baselineLoadController === controller) {
+      baselineLoadController = null;
+    }
   }
 }
 
 async function openRunDialog(presetRepoId) {
-  let repos;
+  if (state.dialogOpening) {
+    return;
+  }
+  state.dialogOpening = true;
   try {
-    repos = (await api('/api/repos')).items;
-  } catch (error) {
-    showToast(error instanceof ApiError ? error.message : 'Unable to load repositories.', 'error');
-    return;
-  }
-  if (repos.length === 0) {
-    showToast('Register a repository before starting verification.', 'info');
-    navigate('#/repos');
-    return;
-  }
-  const selectedRepoId =
-    presetRepoId !== undefined && repos.some((repo) => repo.id === presetRepoId)
-      ? presetRepoId
-      : repos[0].id;
-  const selectedRepo = repos.find((repo) => repo.id === selectedRepoId) ?? repos[0];
-  const dialogRef = openDialog({
-    title: 'Start verification',
-    description:
-      'Snapshot a candidate, compare it to a trusted baseline, and run the verification command in required sandbox confinement.',
-    body: html`
-      <form data-form="start-run" novalidate>
-        <div class="field">
-          <label for="run-repo">Repository</label>
-          <select id="run-repo" name="repoId">
-            ${repositoryOptionsHtml(repos, selectedRepoId)}
-          </select>
-        </div>
-        <div class="field">
-          <label for="run-baseline">Trusted baseline</label>
-          <select id="run-baseline" name="baselineId" disabled>
-            <option value="">Loading baselines…</option>
-          </select>
-          <p class="field-hint" id="run-baseline-note">Loading baselines…</p>
-        </div>
-        <div class="field">
-          <label for="run-candidate">Candidate</label>
-          <input
-            id="run-candidate"
-            name="candidateRef"
-            type="text"
-            value="working-tree"
-            required
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <p class="field-hint">
-            Use <code>working-tree</code> for uncommitted local changes, or a commit, branch, or tag
-            for an immutable checkout. Git-ref checkouts run without local dependencies.
-          </p>
-        </div>
-        <div class="field">
-          <label for="run-command">Verification command</label>
-          <input
-            id="run-command"
-            name="verifyCommand"
-            type="text"
-            value="${selectedRepo.suggestedVerifyCommand}"
-            required
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="npm test"
-          />
-          <p class="field-hint">
-            Runs in the isolated workspace with a sanitized environment and no network.
-          </p>
-        </div>
-        <div class="field">
-          <label for="run-timeout">Timeout (seconds)</label>
-          <input
-            id="run-timeout"
-            name="verifyTimeoutSeconds"
-            type="number"
-            min="1"
-            max="600"
-            step="1"
-            value="120"
-            required
-          />
-        </div>
-        <div class="form-actions">
-          <button type="submit" class="btn btn-primary">${icons.play}Start verification</button>
-          <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
-        </div>
-      </form>
-    `,
-  });
-  const form = dialogRef.dialog.querySelector('form[data-form="start-run"]');
-  if (form === null) return;
-  const repoSelect = form.querySelector('select[name="repoId"]');
-  const commandInput = form.querySelector('input[name="verifyCommand"]');
-  let lastSuggestion = selectedRepo.suggestedVerifyCommand;
-  let commandTouched = false;
-
-  void populateRunDialogBaselines(dialogRef.dialog, selectedRepoId);
-
-  repoSelect?.addEventListener('change', () => {
-    const repoId = repoSelect.value;
-    const repo = repos.find((entry) => entry.id === repoId);
-    if (repo !== undefined && commandInput instanceof HTMLInputElement) {
-      if (!commandTouched || commandInput.value === lastSuggestion) {
-        commandInput.value = repo.suggestedVerifyCommand;
-        lastSuggestion = repo.suggestedVerifyCommand;
-      }
+    let repos;
+    try {
+      repos = (await apiCached('/api/repos', { cacheMs: 5000 })).items;
+    } catch (error) {
+      showToast(
+        error instanceof ApiError ? error.message : 'Unable to load repositories.',
+        'error',
+      );
+      return;
     }
-    setFormError(form, '');
-    void populateRunDialogBaselines(dialogRef.dialog, repoId);
-  });
-  commandInput?.addEventListener('input', () => {
-    commandTouched = true;
-  });
+    if (repos.length === 0) {
+      showToast('Register a repository before starting verification.', 'info');
+      navigate('#/repos');
+      return;
+    }
+    if (presetRepoId !== undefined && !repos.some((repo) => repo.id === presetRepoId)) {
+      showToast('Repository not found.', 'error');
+      return;
+    }
+    const selectedRepoId = presetRepoId ?? repos[0].id;
+    const selectedRepo = repos.find((repo) => repo.id === selectedRepoId) ?? repos[0];
+    const dialogRef = openDialog({
+      title: 'Start verification',
+      description:
+        'Snapshot a candidate, compare it to a trusted baseline, and run the verification command in required sandbox confinement.',
+      body: html`
+        <form data-form="start-run" novalidate>
+          <div class="field">
+            <label for="run-repo">Repository</label>
+            <select id="run-repo" name="repoId">
+              ${repositoryOptionsHtml(repos, selectedRepoId)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="run-baseline">Trusted baseline</label>
+            <select id="run-baseline" name="baselineId" disabled>
+              <option value="">Loading baselines…</option>
+            </select>
+            <p class="field-hint" id="run-baseline-note">Loading baselines…</p>
+          </div>
+          <div class="field">
+            <label for="run-candidate">Candidate</label>
+            <input
+              id="run-candidate"
+              name="candidateRef"
+              type="text"
+              value="working-tree"
+              required
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="field-hint">
+              Use <code>working-tree</code> for uncommitted local changes, or a commit, branch, or
+              tag for an immutable checkout. Git-ref checkouts run without local dependencies.
+            </p>
+          </div>
+          <div class="field">
+            <label for="run-command">Verification command</label>
+            <input
+              id="run-command"
+              name="verifyCommand"
+              type="text"
+              value="${selectedRepo.suggestedVerifyCommand}"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="npm test"
+            />
+            <p class="field-hint">
+              Runs in the isolated workspace with a sanitized environment and no network.
+            </p>
+          </div>
+          <div class="field">
+            <label for="run-timeout">Timeout (seconds)</label>
+            <input
+              id="run-timeout"
+              name="verifyTimeoutSeconds"
+              type="number"
+              min="1"
+              max="600"
+              step="1"
+              value="120"
+              required
+            />
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">${icons.play}Start verification</button>
+            <button type="button" class="btn btn-ghost" data-dialog-close>Cancel</button>
+          </div>
+        </form>
+      `,
+    });
+    const form = dialogRef.dialog.querySelector('form[data-form="start-run"]');
+    if (form === null) return;
+    const repoSelect = form.querySelector('select[name="repoId"]');
+    const commandInput = form.querySelector('input[name="verifyCommand"]');
+    let lastSuggestion = selectedRepo.suggestedVerifyCommand;
+    let commandTouched = false;
+
+    void populateRunDialogBaselines(dialogRef.dialog, selectedRepoId);
+
+    repoSelect?.addEventListener('change', () => {
+      const repoId = repoSelect.value;
+      const repo = repos.find((entry) => entry.id === repoId);
+      if (repo !== undefined && commandInput instanceof HTMLInputElement) {
+        if (!commandTouched || commandInput.value === lastSuggestion) {
+          commandInput.value = repo.suggestedVerifyCommand;
+          lastSuggestion = repo.suggestedVerifyCommand;
+        }
+      }
+      setFormError(form, '');
+      void populateRunDialogBaselines(dialogRef.dialog, repoId);
+    });
+    commandInput?.addEventListener('input', () => {
+      commandTouched = true;
+    });
+  } finally {
+    state.dialogOpening = false;
+  }
 }
 
 async function openArtifactDialog({ runId, kind, filename }) {
@@ -2580,63 +2944,103 @@ async function openArtifactDialog({ runId, kind, filename }) {
   dialogRef.dialog.classList.add('modal--wide');
   const body = dialogRef.body;
   if (body === null) return;
-  try {
-    const response = await fetch(
-      `/api/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(kind)}`,
-      { headers: { Accept: 'text/plain' } },
-    );
-    const text = await response.text();
-    if (!dialogRef.dialog.isConnected) {
-      return;
-    }
-    if (!response.ok) {
-      let message = `Unable to load artifact (${String(response.status)}).`;
-      try {
-        const parsed = JSON.parse(text);
-        if (parsed?.error?.message) message = parsed.error.message;
-      } catch {
-        // Keep generic message.
-      }
-      const status = body.querySelector('#artifact-status');
-      if (status !== null) {
-        status.textContent = message;
-        status.className = 'form-error';
-      }
-      return;
-    }
+  const url = `/api/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(kind)}`;
+  let activeController = new AbortController();
+  let loading = false;
+  dialogRef.dialog.addEventListener(
+    'close',
+    () => {
+      activeController.abort();
+    },
+    { once: true },
+  );
+  const showError = (message) => {
     const status = body.querySelector('#artifact-status');
-    if (status !== null) status.remove();
-    const head = document.createElement('div');
-    head.className = 'code-head';
-    const label = document.createElement('span');
-    label.className = 'code-label';
-    label.textContent = `${formatBytes(new Blob([text]).size)} · sanitized evidence`;
-    const copyButton = document.createElement('button');
-    copyButton.type = 'button';
-    copyButton.className = 'link-button';
-    copyButton.innerHTML = `${icons.copy.value}Copy`;
-    copyButton.addEventListener('click', async () => {
-      const copied = await copyText(text);
-      showToast(
-        copied ? 'Copied artifact to clipboard.' : 'Unable to copy artifact.',
-        copied ? 'info' : 'error',
-      );
-    });
-    head.append(label, copyButton);
-    const pre = document.createElement('pre');
-    pre.className = 'code';
-    pre.textContent = text;
-    body.insertBefore(head, body.querySelector('.form-actions'));
-    body.insertBefore(pre, body.querySelector('.form-actions'));
-  } catch {
-    if (dialogRef.dialog.isConnected) {
-      const status = body.querySelector('#artifact-status');
-      if (status !== null) {
-        status.textContent = 'Unable to reach Proofrail while loading the artifact.';
-        status.className = 'form-error';
-      }
+    if (!(status instanceof HTMLElement)) {
+      return;
     }
-  }
+    status.className = 'form-error';
+    status.setAttribute('role', 'alert');
+    status.replaceChildren();
+    status.append(document.createTextNode(`${message} `));
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'link-button';
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => {
+      void load();
+    });
+    status.append(retry);
+  };
+  const load = async () => {
+    if (loading || !dialogRef.dialog.isConnected) {
+      return;
+    }
+    loading = true;
+    activeController.abort();
+    const controller = new AbortController();
+    activeController = controller;
+    const status = body.querySelector('#artifact-status');
+    if (status instanceof HTMLElement) {
+      status.className = 'panel-note';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Loading artifact…';
+    }
+    for (const previous of body.querySelectorAll('[data-artifact-content]')) {
+      previous.remove();
+    }
+    try {
+      const text = await apiText(url, {
+        headers: { Accept: 'text/plain' },
+        signal: controller.signal,
+        timeoutMs: 30000,
+      });
+      if (!dialogRef.dialog.isConnected || controller.signal.aborted) {
+        return;
+      }
+      const currentStatus = body.querySelector('#artifact-status');
+      if (currentStatus !== null) {
+        currentStatus.remove();
+      }
+      const head = document.createElement('div');
+      head.className = 'code-head';
+      head.dataset.artifactContent = 'true';
+      const label = document.createElement('span');
+      label.className = 'code-label';
+      label.textContent = `${formatBytes(new Blob([text]).size)} · sanitized evidence`;
+      const copyButton = document.createElement('button');
+      copyButton.type = 'button';
+      copyButton.className = 'link-button';
+      copyButton.innerHTML = `${icons.copy.value}Copy`;
+      copyButton.addEventListener('click', async () => {
+        const copied = await copyText(text);
+        showToast(
+          copied ? 'Copied artifact to clipboard.' : 'Unable to copy artifact.',
+          copied ? 'info' : 'error',
+        );
+      });
+      head.append(label, copyButton);
+      const pre = document.createElement('pre');
+      pre.className = 'code';
+      pre.dataset.artifactContent = 'true';
+      pre.textContent = text;
+      const actions = body.querySelector('.form-actions');
+      body.insertBefore(head, actions);
+      body.insertBefore(pre, actions);
+    } catch (error) {
+      if (isAbortError(error) || !dialogRef.dialog.isConnected) {
+        return;
+      }
+      showError(
+        error instanceof ApiError
+          ? error.message
+          : 'Unable to reach Proofrail while loading the artifact.',
+      );
+    } finally {
+      loading = false;
+    }
+  };
+  await load();
 }
 
 function showBaselinePanelLoading() {
@@ -2717,7 +3121,7 @@ const actionHandlers = {
     main.scrollIntoView({ block: 'start' });
   },
   async 'retry-view'() {
-    await renderRoute({ focusMain: false });
+    await renderRoute({ focusMain: true });
   },
   'open-add-repo-dialog'() {
     void openAddRepoDialog();
@@ -2744,6 +3148,7 @@ const actionHandlers = {
         body: { ref: 'HEAD' },
       });
       const baseline = result.baseline;
+      invalidateLedgerCaches();
       showToast(`Captured trusted baseline ${baseline.id}.`, 'info');
       await populateRunDialogBaselines(dialog, repoId, baseline.id);
     } catch (error) {
@@ -2751,14 +3156,26 @@ const actionHandlers = {
       showToast(message, 'error');
       button.disabled = false;
       button.textContent = original;
+      button.focus({ preventScroll: true });
     }
   },
   async 'runs-page'(element) {
-    const offset = element.dataset.offset ?? '0';
+    const rawOffset = Number.parseInt(element.dataset.offset ?? '0', 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
     const route = parseHash();
     const query = new URLSearchParams(route.query);
-    query.set('offset', offset);
-    navigate(`#/runs?${query.toString()}`);
+    if (offset > 0) {
+      query.set('offset', String(offset));
+    } else {
+      query.delete('offset');
+    }
+    const suffix = query.toString();
+    navigate(suffix.length > 0 ? `#/runs?${suffix}` : '#/runs');
+  },
+  async 'baselines-page'(element) {
+    const rawOffset = Number.parseInt(element.dataset.offset ?? '0', 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    navigate(offset > 0 ? `#/baselines?offset=${String(offset)}` : '#/baselines');
   },
   async 'cancel-run'(element) {
     const runId = element.dataset.runId;
@@ -2768,8 +3185,9 @@ const actionHandlers = {
     element.textContent = 'Cancelling…';
     try {
       await api(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: 'POST' });
+      invalidateLedgerCaches();
       showToast('Cancellation requested. The worker will stop at the next safe point.', 'info');
-      await refreshRoute({ silent: false });
+      await refreshRoute({ silent: false, focusMain: true });
     } catch (error) {
       element.disabled = false;
       element.innerHTML = originalHtml;
@@ -2784,6 +3202,7 @@ const actionHandlers = {
     element.textContent = 'Queueing retry…';
     try {
       const result = await api(`/api/runs/${encodeURIComponent(runId)}/retry`, { method: 'POST' });
+      invalidateLedgerCaches();
       showToast('Retry queued as a fresh verification run.', 'info');
       navigate(`#/runs/${encodeURIComponent(result.run.id)}`);
     } catch (error) {
@@ -2802,13 +3221,14 @@ const actionHandlers = {
       const result = await api(`/api/runs/${encodeURIComponent(runId)}/promote`, {
         method: 'POST',
       });
+      invalidateLedgerCaches();
       showToast(
         result.alreadyPromoted
           ? 'Draft bundle already existed for this approved run.'
           : 'Draft bundle generated idempotently.',
         'info',
       );
-      await refreshRoute({ silent: false });
+      await refreshRoute({ silent: false, focusMain: true });
     } catch (error) {
       element.disabled = false;
       element.innerHTML = originalHtml;
@@ -2834,17 +3254,23 @@ const actionHandlers = {
     const filesState = state.baselineFiles;
     const rawOffset = Number.parseInt(element.dataset.offset ?? '0', 10);
     filesState.offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+    const focusInfo = captureFocus();
     showBaselinePanelLoading();
-    await loadBaselineFilesPanel();
+    await loadBaselineFilesPanel({ focusInfo });
   },
   async 'retry-baseline-files'() {
     const filesState = state.baselineFiles;
     filesState.error = null;
+    const focusInfo = captureFocus();
     showBaselinePanelLoading();
-    await loadBaselineFilesPanel();
+    await loadBaselineFilesPanel({ focusInfo });
   },
   async 'clear-baseline-filters'() {
     const filesState = state.baselineFiles;
+    if (baselineSearchTimer !== null) {
+      window.clearTimeout(baselineSearchTimer);
+      baselineSearchTimer = null;
+    }
     filesState.query = '';
     filesState.kind = '';
     filesState.offset = 0;
@@ -2855,6 +3281,9 @@ const actionHandlers = {
     updateBaselineFilterClear();
     showBaselinePanelLoading();
     await loadBaselineFilesPanel();
+    if (search instanceof HTMLInputElement) {
+      search.focus({ preventScroll: true });
+    }
   },
 };
 
@@ -2871,6 +3300,7 @@ const submitHandlers = {
     setFormBusy(form, true, 'Adding…');
     try {
       const result = await api('/api/repos', { method: 'POST', body: { path } });
+      invalidateLedgerCaches();
       closeTopDialog();
       showToast(
         result.created
@@ -2879,7 +3309,7 @@ const submitHandlers = {
         'info',
       );
       if (state.route?.id === 'repos') {
-        await refreshRoute({ silent: false });
+        await refreshRoute({ silent: false, focusMain: true });
       } else {
         navigate('#/repos');
       }
@@ -2902,6 +3332,7 @@ const submitHandlers = {
         method: 'POST',
         body: { ref },
       });
+      invalidateLedgerCaches();
       closeTopDialog();
       showToast(`Captured trusted baseline ${result.baseline.id}.`, 'info');
       navigate(`#/baselines/${encodeURIComponent(result.baseline.id)}`);
@@ -2917,7 +3348,7 @@ const submitHandlers = {
     const candidateRef = formValue(form, 'candidateRef').trim() || 'working-tree';
     const verifyCommand = formValue(form, 'verifyCommand').trim();
     const timeoutRaw = formValue(form, 'verifyTimeoutSeconds').trim();
-    const timeout = Number.parseInt(timeoutRaw, 10);
+    const timeout = /^\d+$/.test(timeoutRaw) ? Number.parseInt(timeoutRaw, 10) : Number.NaN;
     if (repoId.length === 0) {
       setFormError(form, 'Select a repository.');
       return;
@@ -2934,6 +3365,8 @@ const submitHandlers = {
     }
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600) {
       setFormError(form, 'Timeout must be a whole number between 1 and 600 seconds.');
+      const input = form.querySelector('input[name="verifyTimeoutSeconds"]');
+      if (input instanceof HTMLInputElement) input.focus();
       return;
     }
     setFormBusy(form, true, 'Queueing…');
@@ -2948,6 +3381,7 @@ const submitHandlers = {
           verifyTimeoutSeconds: timeout,
         },
       });
+      invalidateLedgerCaches();
       closeTopDialog();
       showToast('Verification queued.', 'info');
       navigate(`#/runs/${encodeURIComponent(result.run.id)}`);
@@ -2990,10 +3424,14 @@ const submitHandlers = {
       return;
     }
     form.dataset.submitting = 'true';
-    const buttons = [...form.querySelectorAll('button')];
+    const buttons = [...form.querySelectorAll('button')].map((button) => ({
+      button,
+      html: button.innerHTML,
+      disabled: button.disabled,
+    }));
     const busyLabel = decision === 'approved' ? 'Approving…' : 'Rejecting…';
-    for (const button of buttons) {
-      button.disabled = true;
+    for (const entry of buttons) {
+      entry.button.disabled = true;
     }
     if (submitter !== null) {
       submitter.textContent = busyLabel;
@@ -3004,6 +3442,7 @@ const submitHandlers = {
         body: { decision, reviewer, note },
       });
       delete form.dataset.submitting;
+      invalidateLedgerCaches();
       setStored('proofrail.reviewer', reviewer);
       state.approval.reviewer = reviewer;
       state.approval.notes.delete(runId);
@@ -3011,14 +3450,15 @@ const submitHandlers = {
         decision === 'approved' ? 'Approval recorded in the run evidence.' : 'Rejection recorded.',
         'info',
       );
-      await renderRoute({ focusMain: false });
+      await renderRoute({ focusMain: true });
     } catch (error) {
       delete form.dataset.submitting;
-      for (const button of buttons) {
-        button.disabled = false;
+      for (const entry of buttons) {
+        entry.button.disabled = entry.disabled;
+        entry.button.innerHTML = entry.html;
       }
-      if (submitter !== null) {
-        submitter.textContent = decision === 'approved' ? 'Approve run' : 'Reject';
+      if (submitter !== null && submitter.isConnected) {
+        submitter.focus();
       }
       setFormError(form, error instanceof ApiError ? error.message : 'Unable to record decision.');
     }
@@ -3081,6 +3521,10 @@ document.addEventListener('change', (event) => {
   }
   if (target.dataset.change === 'baseline-kind' && target instanceof HTMLSelectElement) {
     const filesState = state.baselineFiles;
+    if (baselineSearchTimer !== null) {
+      window.clearTimeout(baselineSearchTimer);
+      baselineSearchTimer = null;
+    }
     filesState.kind = target.value;
     filesState.offset = 0;
     updateBaselineFilterClear();
@@ -3106,6 +3550,8 @@ document.addEventListener('input', (event) => {
   }
   if (target.dataset.input === 'baseline-search' && target instanceof HTMLInputElement) {
     const filesState = state.baselineFiles;
+    filesState.query = target.value;
+    filesState.offset = 0;
     updateBaselineFilterClear();
     if (baselineSearchTimer !== null) {
       window.clearTimeout(baselineSearchTimer);
@@ -3115,7 +3561,7 @@ document.addEventListener('input', (event) => {
       if (state.route?.id !== 'baseline-detail' || !target.isConnected) {
         return;
       }
-      filesState.query = target.value.trim();
+      filesState.query = target.value;
       filesState.offset = 0;
       showBaselinePanelLoading();
       void loadBaselineFilesPanel();
@@ -3124,12 +3570,16 @@ document.addEventListener('input', (event) => {
 });
 
 window.addEventListener('hashchange', () => {
-  void renderRoute({ focusMain: true });
+  const route = parseHash();
+  const previousPath = state.route?.path;
+  const focusInfo = previousPath === route.path ? captureFocus() : null;
+  void renderRoute({ focusMain: true, focusInfo });
 });
 
 window.addEventListener('online', () => {
   // Always recreate the stream: some browsers leave EventSource in CONNECTING
   // after a network outage until it is replaced.
+  invalidateLedgerCaches();
   connectEvents();
   scheduleRefreshDelayed(50);
 });

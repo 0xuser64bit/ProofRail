@@ -82,8 +82,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 15000;
+async function request(path, options, responseMode) {
+  const method = options.method ?? 'GET';
+  const timeoutMs = options.timeoutMs ?? (method === 'GET' ? 15000 : 120000);
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -109,14 +110,14 @@ export async function api(path, options = {}) {
       body = JSON.stringify(options.body);
     }
     const response = await fetch(path, {
-      method: options.method ?? 'GET',
+      method,
       headers,
       body,
       signal: controller.signal,
     });
     const text = await response.text();
     let payload = null;
-    if (text.length > 0) {
+    if (responseMode === 'json' && text.length > 0) {
       try {
         payload = JSON.parse(text);
       } catch {
@@ -124,7 +125,18 @@ export async function api(path, options = {}) {
       }
     }
     if (!response.ok) {
-      const error = payload && typeof payload === 'object' ? payload.error : null;
+      let errorPayload = null;
+      if (text.length > 0) {
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === 'object' && 'error' in parsed) {
+            errorPayload = parsed.error;
+          }
+        } catch {
+          errorPayload = null;
+        }
+      }
+      const error = errorPayload && typeof errorPayload === 'object' ? errorPayload : null;
       const code = error && typeof error.code === 'string' ? error.code : 'REQUEST_FAILED';
       const message =
         error && typeof error.message === 'string'
@@ -133,7 +145,7 @@ export async function api(path, options = {}) {
       const details = error && typeof error === 'object' ? error.details : undefined;
       throw new ApiError(response.status, code, message, details);
     }
-    return payload;
+    return responseMode === 'text' ? text : payload;
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
@@ -155,6 +167,46 @@ export async function api(path, options = {}) {
       externalSignal.removeEventListener('abort', onExternalAbort);
     }
   }
+}
+
+export async function api(path, options = {}) {
+  return await request(path, options, 'json');
+}
+
+export async function apiText(path, options = {}) {
+  return await request(path, { timeoutMs: 30000, ...options }, 'text');
+}
+
+const responseCache = new Map();
+
+export function invalidateApiCache(prefix = '') {
+  if (prefix.length === 0) {
+    responseCache.clear();
+    return;
+  }
+  for (const key of [...responseCache.keys()]) {
+    if (key.startsWith(prefix)) {
+      responseCache.delete(key);
+    }
+  }
+}
+
+export async function apiCached(path, options = {}) {
+  const method = options.method ?? 'GET';
+  if (method !== 'GET') {
+    return await api(path, options);
+  }
+  const cacheMs = options.cacheMs ?? 5000;
+  const cached = responseCache.get(path);
+  if (cached !== undefined && cached.expiresAt > Date.now()) {
+    if (options.signal?.aborted === true) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    return cached.value;
+  }
+  const value = await api(path, options);
+  responseCache.set(path, { value, expiresAt: Date.now() + cacheMs });
+  return value;
 }
 
 export function isAbortError(error) {
@@ -214,9 +266,12 @@ export function formatDuration(ms) {
     return '—';
   }
   if (ms < 1000) return `${String(Math.round(ms))} ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.round((ms % 60000) / 1000);
+  if (ms < 59_950) return `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+  const totalSeconds = Math.round(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${String(hours)}h ${String(minutes)}m`;
   return `${String(minutes)}m ${String(seconds)}s`;
 }
 
@@ -372,6 +427,17 @@ export async function copyText(text) {
   }
 }
 
+const toastTimers = new WeakMap();
+
+function dismissToast(element) {
+  const timer = toastTimers.get(element);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    toastTimers.delete(element);
+  }
+  element.remove();
+}
+
 export function showToast(message, tone = 'info') {
   const region = document.getElementById('toasts');
   if (region === null) {
@@ -380,11 +446,15 @@ export function showToast(message, tone = 'info') {
   for (const existing of [...region.children]) {
     const existingText = existing.querySelector('span')?.textContent;
     if (existingText === message) {
-      existing.remove();
+      dismissToast(existing);
     }
   }
   while (region.children.length >= 3) {
-    region.firstElementChild?.remove();
+    const oldest = region.firstElementChild;
+    if (oldest === null) {
+      break;
+    }
+    dismissToast(oldest);
   }
   const element = document.createElement('div');
   element.className = `toast toast--${tone}`;
@@ -397,30 +467,40 @@ export function showToast(message, tone = 'info') {
   close.setAttribute('aria-label', 'Dismiss notification');
   close.textContent = '×';
   close.addEventListener('click', () => {
-    element.remove();
+    dismissToast(element);
   });
   element.append(text, close);
   region.append(element);
-  window.setTimeout(
+  const timer = window.setTimeout(
     () => {
+      toastTimers.delete(element);
       element.remove();
     },
     tone === 'error' ? 6000 : 3800,
   );
+  toastTimers.set(element, timer);
 }
 
+let activeDialogCleanup = null;
+
 export function openDialog({ title, description, body }) {
+  if (activeDialogCleanup !== null) {
+    activeDialogCleanup();
+  }
   const root = document.getElementById('dialog-root');
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const dialog = document.createElement('dialog');
   dialog.className = 'modal';
   dialog.setAttribute('aria-labelledby', 'modal-title');
+  if (description) {
+    dialog.setAttribute('aria-describedby', 'modal-desc');
+  }
   dialog.innerHTML = html`
     <div class="modal-head">
       <div>
         <h2 class="modal-title" id="modal-title">${title}</h2>
-        ${description ? html`<p class="modal-desc">${description}</p>` : ''}
+        ${description ? html`<p class="modal-desc" id="modal-desc">${description}</p>` : ''}
       </div>
       <button type="button" class="icon-btn" data-dialog-close aria-label="Close dialog">
         ${icons.x}
@@ -440,8 +520,13 @@ export function openDialog({ title, description, body }) {
       return;
     }
     closed = true;
-    document.documentElement.classList.remove('dialog-open');
+    if (activeDialogCleanup === cleanup) {
+      activeDialogCleanup = null;
+    }
     dialog.remove();
+    if (document.querySelector('#dialog-root dialog[open], body > dialog[open]') === null) {
+      document.documentElement.classList.remove('dialog-open');
+    }
     if (previousFocus !== null && document.contains(previousFocus)) {
       previousFocus.focus();
     }
@@ -455,9 +540,11 @@ export function openDialog({ title, description, body }) {
       dialog.close();
     }
   };
+  activeDialogCleanup = cleanup;
+  const openedAt = performance.now();
   dialog.addEventListener('close', cleanup);
   dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) {
+    if (event.target === dialog && performance.now() - openedAt > 250) {
       close();
     }
   });
@@ -465,7 +552,9 @@ export function openDialog({ title, description, body }) {
     closeButton.addEventListener('click', close);
   }
   dialog.showModal();
-  const firstField = dialog.querySelector('input:not([type="hidden"]), select, textarea');
+  const firstField = dialog.querySelector(
+    'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+  );
   if (firstField instanceof HTMLElement) {
     firstField.focus();
   }
@@ -509,11 +598,16 @@ export function setFormError(form, message) {
 }
 
 const busyButtonState = new WeakMap();
+const busyReturnFocus = new WeakMap();
 
 export function setFormBusy(form, busy, busyLabel = 'Working…') {
   const submit = form.querySelector('button[type="submit"]');
   const buttons = form.querySelectorAll('button');
   if (busy) {
+    const active = document.activeElement;
+    busyReturnFocus.set(form, {
+      element: active instanceof HTMLElement && form.contains(active) ? active : submit,
+    });
     for (const button of buttons) {
       if (!busyButtonState.has(button)) {
         busyButtonState.set(button, { html: button.innerHTML, disabled: button.disabled });
@@ -532,5 +626,15 @@ export function setFormBusy(form, busy, busyLabel = 'Working…') {
       button.innerHTML = saved.html;
       busyButtonState.delete(button);
     }
+  }
+  const returnFocus = busyReturnFocus.get(form);
+  busyReturnFocus.delete(form);
+  if (
+    returnFocus?.element instanceof HTMLElement &&
+    returnFocus.element.isConnected &&
+    !returnFocus.element.hasAttribute('disabled') &&
+    (document.activeElement === document.body || document.activeElement === null)
+  ) {
+    returnFocus.element.focus({ preventScroll: true });
   }
 }
