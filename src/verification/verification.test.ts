@@ -249,6 +249,24 @@ describe('independent verification runner', () => {
       expect(truncated.stdout.length).toBeLessThanOrEqual(512);
     });
 
+    it('respects a signal aborted while the sandbox is being prepared', async () => {
+      await script('marker.mjs', 'import fs from "node:fs"; fs.writeFileSync("ran.txt", "yes");');
+      const controller = new AbortController();
+      const pending = runVerification({
+        command: 'node marker.mjs',
+        workspaceDir,
+        baseDir,
+        timeoutSeconds: 10,
+        signal: controller.signal,
+      });
+      controller.abort();
+      const result = await pending;
+      expect(result.status).toBe('cancelled');
+      await expect(fs.stat(join(workspaceDir, 'ran.txt'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    });
+
     it('respects an already-aborted signal without starting the command', async () => {
       await script('marker.mjs', 'import fs from "node:fs"; fs.writeFileSync("ran.txt", "yes");');
       const controller = new AbortController();

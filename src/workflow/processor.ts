@@ -385,12 +385,20 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
         const commit =
           run.candidateCommitSha ?? (await resolveCommit(run.repoPath, run.candidateRef));
         candidateCommitSha = commit;
-        const paths = await materializeGitTree(run.repoPath, commit, workspaceDir);
-        candidateManifest = await scanWorkspaceManifest(workspaceDir, paths);
+        const paths = await materializeGitTree(run.repoPath, commit, workspaceDir, {
+          signal: controller.signal,
+        });
+        candidateManifest = await scanWorkspaceManifest(workspaceDir, paths, {
+          signal: controller.signal,
+        });
       } else {
         const paths = await listWorkingTreeCandidatePaths(run.repoPath);
-        await copyWorkingTree(run.repoPath, workspaceDir, paths);
-        candidateManifest = await scanWorkspaceManifest(workspaceDir, paths);
+        await copyWorkingTree(run.repoPath, workspaceDir, paths, {
+          signal: controller.signal,
+        });
+        candidateManifest = await scanWorkspaceManifest(workspaceDir, paths, {
+          signal: controller.signal,
+        });
         try {
           workingTreeHead = await resolveCommit(run.repoPath, 'HEAD');
         } catch {
@@ -580,6 +588,10 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
       if (releaseIfStopping()) {
         return;
       }
+      if (controller.signal.aborted && store.getCancelRequested(run.id)) {
+        finishCancelled('Run cancelled while executing');
+        return;
+      }
       const classified = classifyError(error);
       logger.error(
         { event: 'run.failed', runId: run.id, errorCode: classified.code, err: error },
@@ -630,6 +642,11 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
     }
     ticking = true;
     try {
+      for (const [runId, controller] of activeControllers) {
+        if (!controller.signal.aborted && store.getCancelRequested(runId)) {
+          controller.abort();
+        }
+      }
       if (Date.now() - lastRecoverySweep > 2000) {
         lastRecoverySweep = Date.now();
         const swept = recoverUnhealthyRuns(false);

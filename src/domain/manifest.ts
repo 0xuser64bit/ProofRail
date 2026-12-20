@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, constants, openSync, writeSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { createReadStream } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
@@ -40,6 +40,14 @@ export interface Manifest {
 }
 
 const MAX_FILES = 50_000;
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) {
+    const error = new Error('Snapshot cancelled');
+    error.name = 'AbortError';
+    throw error;
+  }
+}
 
 export function computeManifestDigest(files: readonly ManifestFile[]): string {
   const hash = createHash('sha256');
@@ -203,6 +211,7 @@ export async function materializeGitTree(
   root: string,
   commit: string,
   workspaceDir: string,
+  options: { readonly signal?: AbortSignal } = {},
 ): Promise<string[]> {
   const entries = (await listGitTree(root, commit)).filter(
     (entry) => !isLocalPrivateFile(entry.path),
@@ -215,6 +224,7 @@ export async function materializeGitTree(
   const writtenPaths: string[] = [];
   try {
     for (const entry of entries) {
+      throwIfAborted(options.signal);
       await writeTreeEntry(reader, entry, workspaceDir);
       writtenPaths.push(entry.path);
     }
@@ -270,10 +280,12 @@ export async function copyWorkingTree(
   root: string,
   workspaceDir: string,
   relativePaths: readonly string[],
+  options: { readonly signal?: AbortSignal } = {},
 ): Promise<void> {
   const rootReal = await fs.realpath(root);
   await fs.mkdir(workspaceDir, { recursive: true });
   for (const relativePath of relativePaths) {
+    throwIfAborted(options.signal);
     assertWithinRoot(relativePath);
     if (isLocalPrivateFile(relativePath)) {
       continue;
@@ -308,17 +320,102 @@ export async function copyWorkingTree(
   // explicitly tracks files beneath it.
   if (!relativePaths.some((path) => path === 'node_modules' || path.startsWith('node_modules/'))) {
     const nodeModules = join(rootReal, 'node_modules');
+    let stats;
     try {
-      const stats = await fs.lstat(nodeModules);
-      if (stats.isDirectory()) {
-        await fs.cp(nodeModules, join(workspaceDir, 'node_modules'), {
-          recursive: true,
-          verbatimSymlinks: true,
-        });
-      }
+      stats = await fs.lstat(nodeModules);
     } catch {
       // No installed dependencies in this repository.
+      stats = null;
     }
+    if (stats?.isDirectory() === true) {
+      await copyDirectoryClone(nodeModules, join(workspaceDir, 'node_modules'), options.signal);
+    }
+  }
+  throwIfAborted(options.signal);
+}
+
+async function copyFileClone(source: string, destination: string): Promise<void> {
+  try {
+    await fs.copyFile(source, destination, constants.COPYFILE_FICLONE);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+    if (code === 'ENOSYS' || code === 'ENOTSUP' || code === 'EINVAL' || code === 'EXDEV') {
+      await fs.copyFile(source, destination);
+      return;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Copy a dependency tree into the isolated workspace with bounded concurrency.
+ * Copy-on-write cloning keeps large node_modules snapshots fast while writes
+ * inside the sandbox remain isolated from the host copy.
+ */
+async function copyDirectoryClone(
+  sourceDir: string,
+  destinationDir: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const queue: { source: string; destination: string }[] = [
+    { source: sourceDir, destination: destinationDir },
+  ];
+  const waiters: (() => void)[] = [];
+  let pending = 1;
+  const wakeWaiters = (): void => {
+    for (const wake of waiters.splice(0)) {
+      wake();
+    }
+  };
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      while (queue.length === 0) {
+        if (pending === 0) {
+          return;
+        }
+        await new Promise<void>((resolveWait) => {
+          waiters.push(resolveWait);
+        });
+      }
+      const task = queue.pop();
+      if (task === undefined) {
+        continue;
+      }
+      try {
+        throwIfAborted(signal);
+        await fs.mkdir(task.destination, { recursive: true });
+        const entries = await fs.readdir(task.source, { withFileTypes: true });
+        for (const entry of entries) {
+          throwIfAborted(signal);
+          const source = join(task.source, entry.name);
+          const destination = join(task.destination, entry.name);
+          if (entry.isDirectory()) {
+            queue.push({ source, destination });
+            pending += 1;
+          } else if (entry.isSymbolicLink()) {
+            const target = await fs.readlink(source);
+            await fs.symlink(target, destination);
+          } else if (entry.isFile()) {
+            await copyFileClone(source, destination);
+          }
+        }
+      } finally {
+        pending -= 1;
+        if (pending === 0 || queue.length > 0) {
+          wakeWaiters();
+        }
+      }
+    }
+  };
+  const workerCount = 16;
+  const results = await Promise.allSettled(Array.from({ length: workerCount }, () => worker()));
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failure !== undefined) {
+    throw failure.reason instanceof Error
+      ? failure.reason
+      : new Error('Unable to copy node_modules into the workspace');
   }
 }
 
@@ -336,12 +433,14 @@ function emptyMetaFor(kind: FileKind, relativePath: string): FileMeta | null {
 export async function scanWorkspaceManifest(
   workspaceDir: string,
   relativePaths: readonly string[],
+  options: { readonly signal?: AbortSignal } = {},
 ): Promise<Manifest> {
   if (relativePaths.length > MAX_FILES) {
     throw new GitError('REPOSITORY_TOO_LARGE', `Repository has more than ${MAX_FILES} files`);
   }
   const files: ManifestFile[] = [];
   for (const relativePath of relativePaths) {
+    throwIfAborted(options.signal);
     assertWithinRoot(relativePath);
     const absolutePath = join(workspaceDir, ...relativePath.split('/'));
     let stats;

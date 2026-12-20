@@ -197,7 +197,9 @@ export async function runVerification(
     finishedAt: new Date().toISOString(),
   });
 
-  if (request.signal?.aborted === true) {
+  const signalAborted = (): boolean => request.signal?.aborted === true;
+
+  if (signalAborted()) {
     const empty = emptyOutput();
     return finish({
       status: 'cancelled',
@@ -255,6 +257,23 @@ export async function runVerification(
     });
   }
 
+  if (signalAborted()) {
+    const empty = emptyOutput();
+    return finish({
+      status: 'cancelled',
+      exitCode: null,
+      signal: null,
+      stdout: empty.text,
+      stderr: empty.text,
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      timedOut: false,
+      cancelled: true,
+      errorCode: 'CANCELLED',
+      errorMessage: 'Verification cancelled before start',
+    });
+  }
+
   return await new Promise<VerificationResult>((resolveResult) => {
     let child: ChildProcess;
     try {
@@ -304,17 +323,17 @@ export async function runVerification(
       cancelled = true;
       killTree(child);
     };
-    request.signal?.addEventListener('abort', onAbort, { once: true });
+    if (signalAborted()) {
+      onAbort();
+    } else {
+      request.signal?.addEventListener('abort', onAbort, { once: true });
+    }
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
       stdout.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
     });
     child.stderr?.on('data', (chunk: Buffer | string) => {
       stderr.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
-    });
-    child.on('error', () => {
-      spawnError = true;
-      settle(null, null);
     });
 
     const settle = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
@@ -364,6 +383,10 @@ export async function runVerification(
       );
     };
 
+    child.on('error', () => {
+      spawnError = true;
+      settle(null, null);
+    });
     child.once('close', (code, signal) => {
       settle(code, signal);
     });
