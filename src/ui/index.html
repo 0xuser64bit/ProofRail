@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Proofrail — verification ledger</title>
+    <meta
+      name="description"
+      content="Proofrail verifies CI repairs against trusted test baselines, sandboxed commands, and human review."
+    />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <script src="/assets/theme.js"></script>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main" data-action="skip-to-main">Skip to content</a>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Application sidebar">
+        <a class="brand" href="#/" aria-label="Proofrail home">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M8 3.5v25M24 3.5v25"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+            <path
+              d="M8 9.5h16M8 16h16M8 22.5h16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              opacity="0.65"
+            />
+            <circle cx="16" cy="16" r="3.4" fill="currentColor" />
+          </svg>
+          <span class="brand-copy">
+            <span class="brand-name">Proofrail</span>
+            <span class="brand-sub">verification ledger</span>
+          </span>
+        </a>
+        <nav class="nav" aria-label="Primary">
+          <a href="#/" data-nav="overview">
+            <svg
+              class="icon"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <path d="M3 4h14M3 10h14M3 16h14" />
+              <circle cx="6" cy="4" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="13" cy="10" r="1.4" fill="currentColor" stroke="none" />
+            </svg>
+            <span>Overview</span>
+          </a>
+          <a href="#/runs" data-nav="runs">
+            <svg
+              class="icon"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3 10h3l2-5 3.5 10L14 8l1.2 2H17" />
+            </svg>
+            <span>Runs</span>
+          </a>
+          <a href="#/baselines" data-nav="baselines">
+            <svg
+              class="icon"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 5.5 10 3l6 2.5-6 2.5-6-2.5Z" />
+              <path d="m4 10 6 2.5 6-2.5" />
+              <path d="m4 14.5 6 2.5 6-2.5" />
+            </svg>
+            <span>Baselines</span>
+          </a>
+          <a href="#/repos" data-nav="repos">
+            <svg
+              class="icon"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3.5 6.5h5l1.5 2h6.5v7.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9.5Z" />
+              <path d="M3.5 6.5V4.8a1 1 0 0 1 1-1h3.3l1.4 1.9" />
+            </svg>
+            <span>Repositories</span>
+          </a>
+          <a href="#/policy" data-nav="policy">
+            <svg
+              class="icon"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M10 2.5 16 5v5c0 3.6-2.5 6-6 7.5C7.5 16 5 13.6 5 10V5l5-2.5Z" />
+              <path d="m7.5 10 1.8 1.8 3.4-3.6" />
+            </svg>
+            <span>Policy &amp; system</span>
+          </a>
+        </nav>
+        <div class="sidebar-foot">
+          <div
+            class="live-pill"
+            id="live-pill"
+            data-state="connecting"
+            title="Live event stream status"
+          >
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="live-label">Connecting</span>
+          </div>
+          <button
+            type="button"
+            class="theme-toggle"
+            id="theme-toggle"
+            aria-label="Switch color theme"
+          >
+            <span id="theme-toggle-label">Dark</span>
+          </button>
+        </div>
+      </aside>
+      <div class="main-wrap">
+        <main id="main" tabindex="-1">
+          <div class="boot-state" role="status">Loading verification ledger…</div>
+        </main>
+      </div>
+    </div>
+    <div id="toasts" class="toast-region" aria-live="polite"></div>
+    <div id="dialog-root"></div>
+    <noscript>
+      <div class="noscript">
+        <h1>Proofrail</h1>
+        <p>
+          The dashboard requires JavaScript. The API remains available at <code>/api/health</code>.
+        </p>
+      </div>
+    </noscript>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
