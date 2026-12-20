@@ -747,10 +747,7 @@ describe('idempotent draft bundle promotion', () => {
       artifactsDir: fixture.artifactsDir,
     });
     expect(promoted.ok).toBe(true);
-    const patch = await fs.readFile(
-      join(fixture.artifactsDir, run.id, 'candidate.patch'),
-      'utf8',
-    );
+    const patch = await fs.readFile(join(fixture.artifactsDir, run.id, 'candidate.patch'), 'utf8');
     expect(patch).toContain('.env.example');
     expect(patch).toContain('PUBLIC_TEMPLATE=1');
     expect(patch).not.toContain('.npmrc');
@@ -774,10 +771,9 @@ describe('idempotent draft bundle promotion', () => {
     }
     expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
     expect(fixture.store.getRun(run.id)?.artifacts).toEqual([]);
-    expect(fixture.store.listOutbox()[0]).toMatchObject({
-      status: 'failed',
-      lastError: expect.stringContaining('changed since verification'),
-    });
+    const failedOutbox = fixture.store.listOutbox()[0];
+    expect(failedOutbox?.status).toBe('failed');
+    expect(failedOutbox?.lastError).toContain('changed since verification');
 
     await fs.writeFile(sourcePath, verifiedSource, 'utf8');
     const promoted = await promoteRun({
@@ -870,16 +866,9 @@ describe('idempotent draft bundle promotion', () => {
       throw new Error('Expected pending outbox');
     }
     const ownerA = 'promotion:99999999:deadbeef';
-    const claimed = fixture.store.claimPromotion(
-      begun.outbox.id,
-      ownerA,
-      1000,
-      Date.now() - 5000,
-    );
+    const claimed = fixture.store.claimPromotion(begun.outbox.id, ownerA, 1000, Date.now() - 5000);
     expect(claimed.claimed).toBe(true);
-    const staleOutbox = fixture.store
-      .listOutbox()
-      .find((record) => record.id === begun.outbox?.id);
+    const staleOutbox = fixture.store.listOutbox().find((record) => record.id === begun.outbox?.id);
     if (staleOutbox === undefined) {
       throw new Error('Expected stale outbox');
     }
@@ -898,9 +887,7 @@ describe('idempotent draft bundle promotion', () => {
       waitTimeoutMs: 60,
     });
     expect(result).toMatchObject({ ok: false, code: 'PROMOTION_FAILED' });
-    const current = fixture.store
-      .listOutbox()
-      .find((record) => record.id === begun.outbox?.id);
+    const current = fixture.store.listOutbox().find((record) => record.id === begun.outbox?.id);
     expect(current).toMatchObject({
       status: 'processing',
       leaseOwner: ownerA,

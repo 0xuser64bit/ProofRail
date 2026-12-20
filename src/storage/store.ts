@@ -1301,8 +1301,10 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
           }
           if (expectedLeases !== null) {
             const expected = expectedLeases.get(runId);
+            if (expected === undefined) {
+              continue;
+            }
             if (
-              expected === undefined ||
               optionalString(row, 'lease_owner') !== expected.leaseOwner ||
               requireNumber(row, 'lease_token') !== expected.leaseToken
             ) {
