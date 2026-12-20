@@ -221,6 +221,7 @@ function analyzeExistingTestFile(
 const PROTECTED_MANIFEST_BASENAMES = new Set([
   'makefile',
   'gnumakefile',
+  'justfile',
   'pyproject.toml',
   'setup.cfg',
   'setup.py',
@@ -231,6 +232,11 @@ const PROTECTED_MANIFEST_BASENAMES = new Set([
   'composer.json',
   'pipfile',
   'gemfile',
+  'pnpm-workspace.yaml',
+  'bunfig.toml',
+  'nx.json',
+  'turbo.json',
+  'lerna.json',
 ]);
 
 function isProtectedManifest(file: ManifestFile): boolean {

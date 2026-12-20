@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '2026-12-20.5';
+export const POLICY_VERSION = '2026-12-20.6';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export type Severity = (typeof SEVERITIES)[number];

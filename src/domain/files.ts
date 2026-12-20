@@ -40,7 +40,7 @@ const TEST_FILE_PATTERN =
   /\.(?:test|spec)\.[A-Za-z0-9]+$|(?:^|\/)test_[^/]+\.py$|(?:^|\/)[^/]+_test\.(?:py|go|rb|rs)$|(?:^|\/)[^/]*Tests?\.(?:java|kt|scala)$|(?:^|\/)[^/]+_spec\.rb$|\.feature$/;
 
 const TEST_CONFIG_PATTERN =
-  /^(?:vitest|jest|playwright|cypress|karma|mocha|ava|nyc|c8|babel)\.(?:config|workspace|setup)\.(?:[cm]?[jt]s|json|ya?ml)$|^\.mocharc(?:\.[cm]?[jt]s|\.json|\.ya?ml)?$|^pytest\.ini$|^conftest\.py$|^tox\.ini$|^phpunit\.xml(?:\.dist)?$|^setupTests\.[cm]?[jt]sx?$|^tsconfig(?:\.[A-Za-z0-9_-]+)?\.json$|^\.babelrc(?:\.[A-Za-z0-9]+)?$|^babel\.config\.[cm]?[jt]s$/;
+  /^(?:vitest|jest|playwright|cypress|karma|mocha|ava|nyc|c8|babel)\.(?:config|workspace|setup)\.(?:[cm]?[jt]s|json|ya?ml)$|^\.mocharc(?:\.[cm]?[jt]s|\.json|\.ya?ml)?$|^pytest\.ini$|^conftest\.py$|^tox\.ini$|^phpunit\.xml(?:\.dist)?$|^setupTests\.[cm]?[jt]sx?$|^tsconfig(?:\.[A-Za-z0-9_-]+)?\.json$|^\.babelrc(?:\.[A-Za-z0-9]+)?$|^babel\.config\.[cm]?[jt]s$|^deno\.jsonc?$/;
 
 const QUALITY_GATE_PATTERN =
   /^sonar-project\.properties$|^sonar.*\.json$|^\.sonar.*$|^\.?codecov\.ya?ml$|^\.coveralls\.ya?ml$|^eslint\.config\.[cm]?[jt]s$|^\.eslintrc(?:\.[A-Za-z0-9]+)?$|^\.eslintignore$|^\.prettierrc(?:\.[A-Za-z0-9]+)?$|^prettier\.config\.[cm]?[jt]s$|^biome\.json[c]?$|^ruff\.toml$|^\.flake8$|^mypy\.ini$|^\.(?:nycrc|c8rc)(?:\.[A-Za-z0-9]+)?$|^nyc\.config\.[cm]?[jt]s$|^stylelint\.config\.[cm]?[jt]s$|^\.stylelintrc(?:\.[A-Za-z0-9]+)?$|^checkstyle.*\.xml$|^spotbugs.*\.xml$|^\.golangci\.ya?ml$/;
@@ -49,7 +49,7 @@ const CI_PATTERN =
   /^(?:\.github\/workflows\/.+|\.github\/actions\/.+|\.gitlab-ci\.ya?ml|\.circleci\/.+|azure-pipelines\.ya?ml|Jenkinsfile.*|\.drone\.ya?ml|\.buildkite\/.+|bitbucket-pipelines\.ya?ml|\.travis\.ya?ml|appveyor\.ya?ml)$/;
 
 const MANIFEST_PATTERN =
-  /^(?:package\.json|pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|pyproject\.toml|requirements[^/]*\.txt|Pipfile(?:\.lock)?|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock|Gemfile(?:\.lock)?|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|composer\.lock|Makefile|setup\.py|setup\.cfg|Pipfile)$/;
+  /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|bunfig\.toml|pyproject\.toml|requirements[^/]*\.txt|Pipfile(?:\.lock)?|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock|Gemfile(?:\.lock)?|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|composer\.lock|Makefile|GNUmakefile|justfile|setup\.py|setup\.cfg|nx\.json|turbo\.json|lerna\.json)$/i;
 
 /** Return the POSIX-style basename of a repository-relative path. */
 export function baseName(relativePath: string): string {
