@@ -45,3 +45,12 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Smoke-check production build
+        run: pnpm smoke:build
+
+      - name: Install browser for end-to-end tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: End-to-end browser tests
+        run: pnpm test:e2e

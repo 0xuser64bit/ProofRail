@@ -12,6 +12,10 @@ function readRepositoryFile(relativePath: string): string {
 describe('GitHub Actions verification workflow', () => {
   const workflow = readRepositoryFile('.github/workflows/ci.yml');
 
+  it('installs chromium with system dependencies for browser tests', () => {
+    expect(workflow).toContain('run: pnpm exec playwright install --with-deps chromium');
+  });
+
   it('runs on pushes to main and pull requests without privileged triggers', () => {
     expect(workflow).toMatch(/^name: CI$/m);
     expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main\]\n {2}pull_request:$/m);
@@ -61,12 +65,17 @@ describe('GitHub Actions verification workflow', () => {
     expect(workflow).toContain('timeout-minutes: 10');
   });
 
-  it.each(['pnpm format:check', 'pnpm lint', 'pnpm typecheck', 'pnpm test', 'pnpm build'])(
-    'runs the verification command %s',
-    (command) => {
-      expect(workflow).toContain(`run: ${command}`);
-    },
-  );
+  it.each([
+    'pnpm format:check',
+    'pnpm lint',
+    'pnpm typecheck',
+    'pnpm test',
+    'pnpm build',
+    'pnpm smoke:build',
+    'pnpm test:e2e',
+  ])('runs the verification command %s', (command) => {
+    expect(workflow).toContain(`run: ${command}`);
+  });
 });
 
 describe('Dependabot configuration', () => {
