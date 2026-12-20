@@ -67,8 +67,9 @@ src/
   `0` (passed), `3` (needs_review), or `1` (failed/cancelled/error). Logs go to stderr so `--json`
   stdout stays pure.
 - `proofrail baseline capture` resolves a git ref to a commit and captures the immutable manifest.
-- `proofrail review` records append-only human decisions (note required for `needs_review`);
-  `promote` generates the idempotent local draft bundle.
+- `proofrail review` records append-only human decisions (a note is required when approving any
+  integrity finding; rejection does not require one); `promote` generates the idempotent local
+  draft bundle.
 
 ### Configuration
 
@@ -93,18 +94,23 @@ status), `run_evidence` (append-only hashed payloads), `run_approvals` (append-o
 decisions), `outbox` (unique idempotency key, attempts, result/error, promotion lease owner/expiry),
 `artifacts` (filename, path, bytes, sha256), `run_events` (SSE replay log, pruned). Schema v2 adds
 outbox lease columns so concurrent or crash-interrupted promotions are fenced and reclaimable.
-Store directory is `0700`; DB/artifact files are `0600` on a best-effort basis.
+New store directories are created `0700`; existing directories that are not owner-only are refused
+without changing permissions. DB/artifact files are `0600` on a best-effort basis.
 
 ### Run state machine
 
 `queued → running (prepare → integrity → verify → finalize) → passed | needs_review | failed |
 cancelled`; `passed | needs_review → approved | rejected` (human decision, requires verification
-passed; note required when `approval_required`); `approved → promoted` (idempotent outbox/artifact
-generation, tracked by `promoted_at`). Retry creates a new queued run with `retry_of` from
-`failed`, `cancelled` or `rejected`. Claims increment `lease_token`; heartbeat renewals and every
-write are fenced on `(status='running', lease_owner, lease_token)`. Startup/periodic recovery
-requeues expired leases, dead owner PIDs (parsed from default `proofrail:<pid>:<nonce>` owner ids)
-or unparseable owner leases; graceful stop releases active runs back to `queued`.
+passed; note required when approving any finding; rejection does not require a note);
+`approved → promoted` (idempotent outbox/artifact generation, tracked by `promoted_at`). Retry
+creates a new queued run with `retry_of` from `failed`, `cancelled` or `rejected`. Claims increment
+`lease_token`; heartbeat renewals and every write are fenced on
+`(status='running', lease_owner, lease_token)`. Startup/periodic recovery requeues expired leases,
+dead owner PIDs (parsed from default `proofrail:<pid>:<nonce>` owner ids) or unparseable owner
+leases, and compares the observed owner/token/expiry snapshot before requeueing so a concurrent
+claim or renewal is not stolen; graceful stop releases active runs back to `queued` or finalizes
+them as `cancelled` when cancellation was requested. Promotion lease reclaim uses the same
+expected-expiry fencing.
 
 ### HTTP API summary
 
@@ -121,36 +127,45 @@ or unparseable owner leases; graceful stop releases active runs back to `queued`
 
 Baselines capture git trees without invoking the shell: `git ls-tree -z` plus a streaming
 `git cat-file --batch` reader computes SHA-256 for every tracked file, skipping local private/secret
-files (`.env*` except examples, `.npmrc`, `.netrc`, `.ssh`, `.aws`, `.proofrail`, etc.). Test files
-store sorted test titles, assertion counts, skip/focus counts and line counts; package.json stores
-scripts. Working-tree candidates copy the git file list plus root `node_modules` into a temp
-workspace (never `.git` or local private files); git-ref candidates materialize blobs directly
-(no tar/export-ignore surprises). The same parser/classifier applies to both sides so differences
-are deterministic. The policy marks any existing test file modification/deletion, removed test
-case, added skip/focus, lowered assertion count, or protected config/CI/gate/fixture change as
-approval-requiring; findings carry stable rule ids, severity, evidence and a run report digest.
+files (`.env*` except examples, `.npmrc`, `.netrc`, `.pgpass`, `.ssh`, `.aws`, `.kube`, `.gnupg`,
+`.docker`, `.proofrail`, etc.). Code files under test directories and test-pattern files store
+sorted test titles, assertion counts, skip/focus counts and line counts; package.json stores all
+scripts plus embedded runner/coverage/execution config. Working-tree candidates copy the git file
+list plus root `node_modules` into a temp workspace (never `.git` or local private files) and reject
+paths whose parent directory is a symlink; git-ref candidates materialize blobs directly (no
+tar/export-ignore surprises). The same parser/classifier applies to both sides so differences are
+deterministic. The policy marks any existing test file modification/deletion, removed test case,
+added skip/focus/conditional directive, lowered assertion count, or protected
+config/CI/gate/fixture/package-script/build-manifest change as approval-requiring; findings carry
+stable rule ids, severity, evidence and a run report digest.
 
 Execution occurs in a fresh temp base directory resolved to real paths:
 `sandbox-exec` profile (macOS) denies network, writes outside run dir, reads of host home/sensitive
 paths; `bwrap` (Linux) uses namespaces + minimal read-only binds + private network + cleared env.
 Environment is rebuilt from scratch (no inherited secrets), output is capped/redacted, timeouts and
-cancellation kill the process group, and missing confinement returns `SANDBOX_UNAVAILABLE`.
+cancellation kill the process group and force-settle promptly if a detached descendant holds stdio
+pipes open, and missing confinement returns `SANDBOX_UNAVAILABLE`.
 
 ### Promotion/evidence
 
 Draft bundles are written atomically under `<store>/artifacts/<runId>/`: `draft-pr.md` (summary,
 findings, verification output, human decision, never-merge notice), `evidence.json`
 (`proofrail.evidence.v1`: run/baseline/candidate/integrity/approvals/evidence/steps), and
-`candidate.patch` (bounded, includes untracked working-tree files; generated with `git diff`).
-Promotion claims the outbox row with a renewable owner lease, writes artifacts atomically, and
-records artifact sha256/bytes, outbox result and a single `draft_bundle` evidence row in one
-fenced transaction; repeated or concurrent calls return the existing artifacts without duplicating
-work or evidence, and stale dead-owner leases are reclaimed on recovery.
+`candidate.patch` (bounded, includes untracked working-tree files; generated with `git diff` and
+excludes private/unsafe paths using the shared classifier). Working-tree promotions re-scan the
+candidate manifest digest before and after artifact generation and fail closed if the working tree
+drifted from the verified candidate. Promotion claims the outbox row with a renewable owner lease,
+writes artifacts atomically, and records artifact sha256/bytes, outbox result and a single
+`draft_bundle` evidence row in one fenced transaction; repeated or concurrent calls return the
+existing artifacts without duplicating work or evidence, and stale dead-owner leases are reclaimed
+on recovery only when the observed owner/expiry is still current.
 
 ### Testing and quality gates
 
 - Vitest: unit tests beside modules under `src/**/*.test.ts`; process-level CLI tests under
-  `tests/**/*.test.ts`; repository contract tests for Claude config/CI.
+  `tests/**/*.test.ts`; repository contract tests for Claude config/CI. Verification tests cover
+  real macOS sandbox denial checks, fail-closed absence, and structural `bwrap` invocation checks
+  (the Linux path still needs execution on a Linux host).
 - Playwright (`pnpm test:e2e`): real browser flows against a harness server using the real runtime,
   store, integrity engine, workspace snapshots, SSE and UI with a deterministic verification-command
   double; Axe accessibility scans in light/dark themes and dialog states.

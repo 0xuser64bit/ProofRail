@@ -68,96 +68,110 @@ Proofrail's eight architectural invariants are the security objectives for every
 
 ## Threats and invariant mapping
 
-| ID  | Threat                                                                                                                                                          | Invariants                | Summary of required mitigation                                                                                                                                                                                                                                                                                                                              |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T1  | Test weakening, deletion, skipping, assertion loosening, test-config/mocking manipulation or baseline substitution                                              | I1, I3, I8                | Trusted baseline captured outside candidate write authority, deterministic comparison/rules, protected test/config policy, independent verification, fail-closed missing/corrupt baseline, human approval for findings. **Implemented locally.**                                                                                                            |
-| T2  | Quality-gate bypass or weakening: editing gate/profile/exclusions/thresholds, stale analysis, forged gate claims, privileged tokens                             | I2, I3, I8                | Protected gate configuration diffs flagged; independent gate analysis (SonarQube/Vortex) is not implemented and must be added fail-closed in its slice. **Partial locally (gate config changes detected); external gate integration not implemented.**                                                                                                      |
-| T3  | Unverified repair or self-attestation: worker claims success, exit 0 treated as truth, hallucinated commands, tests edited to pass                              | I1, I3, I8                | Deterministic integrity analysis plus independently orchestrated verification request/output capture/evidence; exit 0 alone is insufficient when findings require review. Autonomous worker integration remains future. **Implemented for local candidate verification.**                                                                                   |
-| T4  | Crash/retry duplication, lost or reordered effects, stale worker takeover, overwritten run state                                                                | I4, I8                    | SQLite durable store, atomic claims, lease tokens/fencing on writes, heartbeat, cancellation, PID-liveness/expiry recovery, graceful release, idempotent outbox + digest-verified atomic artifacts, append-only decisions/evidence. **Implemented locally.**                                                                                                |
-| T5  | Untrusted repository code escapes or subverts isolation; malicious install/test scripts, network egress, symlinks, resource abuse, best-effort sandbox fallback | I5, I6, I7                | Required sandbox backend (macOS `sandbox-exec` / Linux `bwrap`), fail closed when unavailable, sanitized env, network denial, workspace write confinement, home/sensitive-path read denial, timeout/process-group kill, output caps. No autonomous worker yet. **Implemented for verification commands; Linux bwrap path not executed on this macOS host.** |
-| T6  | Secret exposure via committed files, logs, errors, env inheritance, artifacts, prompts, Claude config or CI tokens                                              | I6, I7                    | Gitignore/deny rules, value-free config errors, sanitized worker env, local private-file exclusions (`.env*`, `.npmrc`, `.ssh`, etc.) from baseline/snapshot, output redaction, owner-only store permissions, no credentials in project config/tests. **Implemented locally.**                                                                              |
-| T7  | Unauthorized or automated merge/approval, self-approving automation, force-push, protected-branch bypass, weakening agent permission boundaries                 | I7, I1, I2                | No GitHub remote automation exists; local approval is append-only, requires verification passed and a note for findings; promotion requires approval; bundles state never-merge; Claude settings remain conservative; CI read-only. **Implemented locally; remote branch protection is human setup.**                                                       |
-| T8  | Evidence forgery, stale or mismatched runs, mutable logs, hand-written success claims, missing provenance                                                       | I8, I3                    | Evidence bound to baseline/candidate/report digests with stored payload digests, append-only tables, artifacts digest checked on read; verification output stored in bounded columns; UI derives summaries from structured evidence. **Implemented locally; SQLite is not cryptographically tamper-evident against host root.**                             |
-| T9  | Prompt injection or social engineering through repo files, CI logs, tests, issues or PR text                                                                    | I3, I5, I6, I7            | Untrusted content treated as data; no model/agent calls in this slice; deterministic policy outside model; no secrets in sandbox; no auto-merge. Future worker must enforce bounded tools/budgets. **No model execution in current slice.**                                                                                                                 |
-| T10 | Cost exhaustion, silent metered API use, resource abuse, purchasing paid plans, cryptomining via untrusted code                                                 | Budget constraint, I4, I5 | $0 budget, no external services/API keys, no paid resources; verification timeout and output bounds; no network in sandbox. No silent metered routes exist. **Implemented locally.**                                                                                                                                                                        |
+| ID  | Threat                                                                                                                                                          | Invariants                | Summary of required mitigation                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | Test weakening, deletion, skipping, assertion loosening, test-config/mocking manipulation or baseline substitution                                              | I1, I3, I8                | Trusted baseline captured outside candidate write authority, deterministic comparison/rules, protected test-directory/test-pattern files, all package scripts/embedded config, build/test manifests, protected config/CI/gate/fixture policy, independent verification, fail-closed missing/corrupt baseline, human approval for findings. **Implemented locally.**                                                                                                    |
+| T2  | Quality-gate bypass or weakening: editing gate/profile/exclusions/thresholds, stale analysis, forged gate claims, privileged tokens                             | I2, I3, I8                | Protected gate configuration diffs flagged, including newly added gate/CI configs requiring review; independent gate analysis (SonarQube/Vortex) is not implemented and must be added fail-closed in its slice. **Partial locally (gate config changes detected); external gate integration not implemented.**                                                                                                                                                         |
+| T3  | Unverified repair or self-attestation: worker claims success, exit 0 treated as truth, hallucinated commands, tests edited to pass                              | I1, I3, I8                | Deterministic integrity analysis plus independently orchestrated verification request/output capture/evidence; exit 0 alone is insufficient when findings require review. Autonomous worker integration remains future. **Implemented for local candidate verification.**                                                                                                                                                                                              |
+| T4  | Crash/retry duplication, lost or reordered effects, stale worker takeover, overwritten run state                                                                | I4, I8                    | SQLite durable store, atomic claims, lease tokens/fencing on writes, heartbeat, cancellation, PID-liveness/expiry recovery fenced on the observed owner/token/expiry snapshot, graceful release honoring cancellation, idempotent outbox with expected-expiry reclaim + digest-verified atomic artifacts, append-only decisions/evidence. **Implemented locally.**                                                                                                     |
+| T5  | Untrusted repository code escapes or subverts isolation; malicious install/test scripts, network egress, symlinks, resource abuse, best-effort sandbox fallback | I5, I6, I7                | Required sandbox backend (macOS `sandbox-exec` / Linux `bwrap`), fail closed when unavailable, sanitized env, network denial, workspace write confinement, home/sensitive-path read denial, timeout/process-group kill plus forced settlement for detached descendants, output caps, symlink-parent snapshot rejection. No autonomous worker yet. **Implemented for verification commands; Linux bwrap path structurally tested but not executed on this macOS host.** |
+| T6  | Secret exposure via committed files, logs, errors, env inheritance, artifacts, prompts, Claude config or CI tokens                                              | I6, I7                    | Gitignore/deny rules, value-free config errors, sanitized worker env, symmetric local private-file exclusions (`.env*`, `.npmrc`, `.pgpass`, `.ssh`, `.gnupg`, `.docker`, etc.) from baseline/snapshot/patch, expanded output redaction, owner-only store permissions (existing insecure dirs refused), no credentials in project config/tests. **Implemented locally.**                                                                                               |
+| T7  | Unauthorized or automated merge/approval, self-approving automation, force-push, protected-branch bypass, weakening agent permission boundaries                 | I7, I1, I2                | No GitHub remote automation exists; local approval is append-only, requires verification passed and a note when approving any finding (rejection does not require one); promotion requires approval; bundles state never-merge; Claude settings remain conservative; CI read-only. **Implemented locally; remote branch protection is human setup.**                                                                                                                   |
+| T8  | Evidence forgery, stale or mismatched runs, mutable logs, hand-written success claims, missing provenance                                                       | I8, I3                    | Evidence bound to baseline/candidate/report digests with stored payload digests, append-only tables, working-tree promotion re-scans candidate digest before/after artifact generation, artifacts digest checked on read; verification output stored in bounded columns; UI derives summaries from structured evidence. **Implemented locally; SQLite is not cryptographically tamper-evident against host root.**                                                     |
+| T9  | Prompt injection or social engineering through repo files, CI logs, tests, issues or PR text                                                                    | I3, I5, I6, I7            | Untrusted content treated as data; no model/agent calls in this slice; deterministic policy outside model; no secrets in sandbox; no auto-merge. Future worker must enforce bounded tools/budgets. **No model execution in current slice.**                                                                                                                                                                                                                            |
+| T10 | Cost exhaustion, silent metered API use, resource abuse, purchasing paid plans, cryptomining via untrusted code                                                 | Budget constraint, I4, I5 | $0 budget, no external services/API keys, no paid resources; verification timeout and output bounds; no network in sandbox. No silent metered routes exist. **Implemented locally.**                                                                                                                                                                                                                                                                                   |
 
 ### Key attack paths in more detail
 
 **T1 — Test weakening (implemented controls).** Baselines capture file SHA-256 digests and parsed
-test titles/assertions/skip-focus counts from a git tree, excluding local private files. Candidate
-analysis deterministically flags deleted/modified test files, removed cases, added skip/focus
-directives, decreased assertion counts, and changed test configs, CI workflows, quality-gate configs,
-fixtures and verification scripts. Any existing test modification or approval-requiring finding
-routes the run to `needs_review`; approval requires a reviewer note recorded as evidence. Missing or
-corrupt baseline data fails closed. Rule limitations: parsers are deterministic heuristics; existing
-test modifications always require human review.
+test titles/assertions/skip-focus counts from a git tree, excluding local private files. Code files
+under test directories and test-pattern files are protected; candidate analysis deterministically
+flags deleted/modified test files, removed cases, added skip/focus/conditional directives, decreased
+assertion counts, changed test configs, all package scripts/embedded runner/execution config,
+build/test manifests, CI workflows, quality-gate configs and fixtures. Any existing test modification
+or approval-requiring finding routes the run to `needs_review`; approving any finding requires a
+reviewer note recorded as evidence (rejection does not). Missing or corrupt baseline data fails
+closed. Rule limitations: parsers are deterministic heuristics; existing test modifications always
+require human review.
 
 **T2 — Quality-gate weakening (partial).** SonarQube/Vortex does not exist in this slice. Protected
 quality-gate configuration files (Sonar properties, coverage config, lint/format configs) are
-baseline-protected and changed/deleted copies produce critical findings. Future SonarQube
-integration must keep gate definitions protected, run fresh analysis on the candidate commit, fetch
-results via the control plane and fail closed on missing data/auth errors.
+baseline-protected and changed/deleted copies produce critical findings; newly added quality-gate
+and CI configurations also require human review. Future SonarQube integration must keep gate
+definitions protected, run fresh analysis on the candidate commit, fetch results via the control
+plane and fail closed on missing data/auth errors.
 
 **T4 — Recovery and duplicate effects (implemented locally).** Runs are claimed atomically in
 SQLite with incrementing lease tokens; every progress/finish write is fenced on
 `(owner, token)` so superseded workers cannot commit. Heartbeats renew leases; startup/tick recovery
-reclaims expired leases or dead owner PIDs without stealing runs owned by a live local process.
-Run steps and evidence are cleared on requeue to prevent duplicates. Promotion creates a unique
-`draft-bundle:<runId>` outbox row and claims it with a renewable owner lease; artifact files are
-written to temp files and atomically renamed; artifact rows/outbox/evidence/`promoted_at` commit in
-one fenced transaction. Repeated or concurrent promotions return the recorded artifacts without
-duplicating evidence, and dead-owner leases are reclaimed on recovery. External side effects
+reclaims expired leases or dead owner PIDs without stealing runs owned by a live local process, and
+requeues only when the observed owner/token/expiry snapshot still matches. Graceful release honors a
+pending cancellation request. Run steps and evidence are cleared on requeue to prevent duplicates.
+Promotion creates a unique `draft-bundle:<runId>` outbox row and claims it with a renewable owner
+lease; artifact files are written to temp files and atomically renamed; artifact rows/outbox/evidence/
+`promoted_at` commit in one fenced transaction. Repeated or concurrent promotions return the recorded
+artifacts without duplicating evidence; stale-owner reclaim is conditional on the observed lease
+expiry, and batch startup recovery does not block on concurrently claimed rows. External side effects
 (GitHub writes) remain future work and must use the same idempotency rules.
 
 **T5/T6 — Untrusted code, isolation and secrets (implemented locally).** Working-tree snapshots copy
 only the git file list plus root `node_modules` into a fresh temp workspace; `.git`, store state, and
-common private/credential paths (`.env*` except examples, `.envrc`, `.npmrc`, `.netrc`, `.ssh`,
-`.aws`, `.kube`, `.direnv`, `.omega`, `.proofrail`, local Claude settings) are excluded. Git-ref
+common private/credential paths (`.env*` except examples, `.envrc`, `.npmrc`, `.netrc`, `.pgpass`,
+`.ssh`, `.aws`, `.kube`, `.gnupg`, `.docker`, `.direnv`, `.omega`, `.proofrail`, local Claude
+settings) are excluded. Paths whose parent directory is a symlink are rejected as unsafe so
+snapshotting/hashing cannot follow a hostile working-tree link outside the repository. Git-ref
 snapshots materialize blobs directly without shelling into the repo. Execution requires
 `sandbox-exec` (macOS: deny network, writes outside run dir, reads of host home/sensitive dirs) or
 `bwrap` (Linux: new namespaces, minimal read-only root, private network, cleared env); otherwise the
-run fails with `SANDBOX_UNAVAILABLE`. Output is capped/redacted; timeouts/abort kill the process
-group. **Limits:** macOS `sandbox-exec` is host-kernel confinement but deprecated; the profile denies home
-and temp directory trees while allowing only ancestor path traversal and the run directory (tested
-by denied home/other-temp/network/outside-write checks). Linux `bwrap` arguments are implemented and
-unit-tested only on this macOS host and must be verified on a Linux host before relying on them.
-`node_modules` is copied from the host and may contain local state. There is no autonomous model
-worker yet.
+run fails with `SANDBOX_UNAVAILABLE`. Output is capped and redacted for Bearer/Basic auth, GitHub/AWS/
+OpenAI-style keys, JWTs, PEM private keys, URL credentials, and secret-named assignments. Timeouts/
+abort kill the process group and force-settle promptly if a detached descendant keeps stdio pipes
+open. **Limits:** macOS `sandbox-exec` is host-kernel confinement but deprecated; the profile denies
+home and temp directory trees while allowing only ancestor path traversal and the run directory
+(tested by denied home/other-temp/network/outside-write checks). Linux `bwrap` arguments are
+structurally unit-tested on this macOS host and must be verified on a Linux host before relying on
+them. A detached descendant that creates a new session on macOS may outlive the command until it
+exits (Linux `bwrap` uses a PID namespace). `node_modules` is copied from the host and may contain
+local state. There is no autonomous model worker yet.
 
 **T7 — Approval bypass (implemented locally).** No remote writes exist. Local run decisions are
-only accepted for `passed`/`needs_review` runs with `verification_status='passed'`; integrity
-findings require a non-empty note; decisions are append-only (no reversal); promotion requires
-`approved` status. Draft bundles explicitly state no approval/merge; Proofrail has no merge
-capability. Repository branch protection/required review remain human setup when a remote exists.
+only accepted for `passed`/`needs_review` runs with `verification_status='passed'`; approving any
+integrity finding requires a non-empty note, while rejection does not; decisions are append-only (no
+reversal); promotion requires `approved` status. Draft bundles explicitly state no approval/merge;
+Proofrail has no merge capability. Repository branch protection/required review remain human setup
+when a remote exists.
 
 **T8 — Evidence integrity (implemented locally).** Runs bind baseline manifest, candidate snapshot
 and policy versions; findings include rule/evidence payloads and report digest. Evidence payloads
 are stored with SHA-256 digests; approvals record candidate/integrity digests; draft artifacts
-store sha256/bytes and are re-hashed on download (mismatch returns `ARTIFACT_CORRUPT`). SQLite WAL
-and owner-only file permissions protect local data, but a host-level attacker with write access can
-still tamper with the store; tamper-evidence beyond digests/serving checks is a future enhancement.
+store sha256/bytes and are re-hashed on download (mismatch returns `ARTIFACT_CORRUPT`). Working-tree
+promotions re-scan the candidate manifest digest before and after artifact generation and fail closed
+if the working tree changed after verification; patch excludes use the shared private-file
+classifier. SQLite WAL and owner-only file permissions protect local data, but a host-level attacker
+with write access can still tamper with the store; tamper-evidence beyond digests/serving checks is a
+future enhancement.
 
 ## Implemented controls in this slice
 
-| Control                                                                                                                                                                                                                | Threat relevance      | Where / verification                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Configuration validated at boundary with Zod; errors name variables/expected shape, never values                                                                                                                       | T6, fail-closed       | `src/config/env.ts`, `src/config/env.test.ts`, CLI integration tests                                                      |
-| Pino structured JSON logs with redaction; CLI logs stderr for pure `--json` stdout                                                                                                                                     | T6, T8                | `src/logging/logger.ts` + tests, `src/cli.ts`                                                                             |
-| Strict CSP (`default-src 'self'`, no inline style/script), nosniff, frame denial, no-referrer, permissions policy; same-origin + `Sec-Fetch-Site` mutation checks; loopback Host/port validation against DNS rebinding | T7, T9, web hardening | `src/server/http.ts`, `src/server/server.ts`, `src/server/server.test.ts`, Playwright console checks                      |
-| Request body cap (64 KB), JSON content-type requirement, strict Zod API schemas, no CORS, loopback default bind                                                                                                        | T6, T7, T10           | `src/server/http.ts`, `src/server/validation.ts`, server tests                                                            |
-| ETag/304 conditional GET, Brotli/gzip compression, in-memory static asset ETags; no external assets/fonts                                                                                                              | web performance, T9   | `src/server/http.ts`, `src/server/static.ts`, browser measurements                                                        |
-| SSE client cap (64), per-client event-id dedupe, buffered-byte cap, heartbeat, replay, cross-process store polling                                                                                                     | availability, T9      | `src/server/server.ts` + server tests                                                                                     |
-| Trusted baseline manifests with SHA-256 file digests, parsed test metadata, private-file exclusions; manifest digest re-verified on load                                                                               | T1, I8                | `src/domain/manifest.ts`, `src/domain/files.ts`, manifest tests                                                           |
-| 19 deterministic integrity rules with stable IDs/severities/approval flags, fail-closed corrupt baseline, findings/evidence/digest                                                                                     | T1, T2, I1, I3        | `src/domain/policy.ts`, `src/domain/integrity.ts` + tests, CLI/e2e findings flows                                         |
-| Required sandbox confinement with no unsandboxed fallback; sanitized env; network/write/home-read denial; timeout/process-group kill; bounded/redacted output                                                          | T5, T6, T10           | `src/verification/sandbox.ts`, `src/verification/runner.ts`, verification tests (real sandbox on macOS; fail-closed path) |
-| Working-tree snapshots copy git file list + root `node_modules` only; private/secret file exclusion symmetric across baseline/candidate/scans                                                                          | T5, T6                | `src/domain/manifest.ts`, processor tests, manifest tests                                                                 |
-| SQLite WAL store, schema migrations, owner-only dir/file permissions, leases/fencing tokens, heartbeat, cancellation, PID/expiry recovery, graceful release                                                            | T4, T8                | `src/storage/database.ts`, `src/storage/store.ts`, `src/workflow/processor.ts` + tests                                    |
-| Append-only evidence/approvals, note-required approval for integrity findings, promotion only after approval, never auto-merge/approve                                                                                 | T7, T8, I7            | `src/storage/store.ts`, server/CLI/e2e tests, draft bundle wording                                                        |
-| Idempotent promotion outbox, atomic temp+rename bundles, sha256/bytes artifact records, digest re-verified artifact downloads, path containment checks                                                                 | T4, T6, T8            | `src/workflow/promotion.ts`, `src/server/server.ts` + tests                                                               |
-| Playwright E2E flows (approval/promotion/SSE/offline/error/mobile) + Axe scans light/dark/dialog; Vitest hermetic tests                                                                                                | quality/regression    | `tests/e2e/dashboard.spec.ts`, `src/**/*.test.ts`, `tests/*.test.ts`                                                      |
-| Conservative Claude settings (no bypass, outside-dir blocks, `.env*` denies, push/merge ask), read-only reviewers, deterministic Prettier hook                                                                         | T6, T7, T9            | `.claude/`, `tests/claude-config.test.ts`                                                                                 |
-| CI read-only (`contents: read`), SHA-pinned actions, frozen lockfile, no secrets/privileged triggers, Playwright chromium install + e2e + build smoke                                                                  | T6, T7, supply chain  | `.github/workflows/ci.yml`, `tests/repository-ci.test.ts`                                                                 |
-| $0 spend: no external API keys/providers/paid resources; no silent metered routes                                                                                                                                      | T10                   | Dependencies/config/tests; no network in sandbox/tests                                                                    |
+| Control                                                                                                                                                                                                                | Threat relevance      | Where / verification                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Configuration validated at boundary with Zod; errors name variables/expected shape, never values                                                                                                                       | T6, fail-closed       | `src/config/env.ts`, `src/config/env.test.ts`, CLI integration tests                                                                        |
+| Pino structured JSON logs with redaction; CLI logs stderr for pure `--json` stdout                                                                                                                                     | T6, T8                | `src/logging/logger.ts` + tests, `src/cli.ts`                                                                                               |
+| Strict CSP (`default-src 'self'`, no inline style/script), nosniff, frame denial, no-referrer, permissions policy; same-origin + `Sec-Fetch-Site` mutation checks; loopback Host/port validation against DNS rebinding | T7, T9, web hardening | `src/server/http.ts`, `src/server/server.ts`, `src/server/server.test.ts`, Playwright console checks                                        |
+| Request body cap (64 KB), JSON content-type requirement, strict Zod API schemas, no CORS, loopback default bind                                                                                                        | T6, T7, T10           | `src/server/http.ts`, `src/server/validation.ts`, server tests                                                                              |
+| ETag/304 conditional GET, Brotli/gzip compression, in-memory static asset ETags; no external assets/fonts                                                                                                              | web performance, T9   | `src/server/http.ts`, `src/server/static.ts`, browser measurements                                                                          |
+| SSE client cap (64), per-client event-id dedupe, buffered-byte cap, heartbeat, replay, cross-process store polling                                                                                                     | availability, T9      | `src/server/server.ts` + server tests                                                                                                       |
+| Trusted baseline manifests with SHA-256 file digests, parsed test metadata, private-file exclusions; manifest digest re-verified on load                                                                               | T1, I8                | `src/domain/manifest.ts`, `src/domain/files.ts`, manifest tests                                                                             |
+| 19 deterministic integrity rules with stable IDs/severities/approval flags, fail-closed corrupt baseline, findings/evidence/digest; test-directory/package-config/build-manifest protection                            | T1, T2, I1, I3        | `src/domain/policy.ts`, `src/domain/integrity.ts` + tests, CLI/e2e findings flows                                                           |
+| Required sandbox confinement with no unsandboxed fallback; sanitized env; network/write/home-read denial; timeout/process-group kill + forced settlement; bounded/redacted output                                      | T5, T6, T10           | `src/verification/sandbox.ts`, `src/verification/runner.ts`, verification tests (real sandbox on macOS; fail-closed path; structural bwrap) |
+| Working-tree snapshots copy git file list + root `node_modules` only; private/secret exclusions symmetric across baseline/candidate/scans/patches; symlink-parent paths rejected                                       | T5, T6                | `src/domain/manifest.ts`, `src/workflow/promotion.ts`, processor/manifest tests                                                             |
+| SQLite WAL store, schema migrations, owner-only dir/file permissions (existing insecure dirs refused), leases/fencing tokens, heartbeat, cancellation, snapshot-fenced PID/expiry recovery, graceful release/cancel    | T4, T8                | `src/storage/database.ts`, `src/storage/store.ts`, `src/workflow/processor.ts` + tests                                                      |
+| Append-only evidence/approvals, note required when approving findings (optional on rejection), promotion only after approval, never auto-merge/approve                                                                 | T7, T8, I7            | `src/storage/store.ts`, server/CLI/e2e tests, draft bundle wording                                                                          |
+| Idempotent promotion outbox, expected-expiry lease reclaim, working-tree drift re-check, atomic temp+rename bundles, sha256/bytes artifact records, digest re-verified downloads, path containment checks              | T4, T6, T8            | `src/workflow/promotion.ts`, `src/server/server.ts` + tests                                                                                 |
+| Playwright E2E flows (approval/promotion/SSE/offline/error/mobile) + Axe scans light/dark/dialog; Vitest hermetic tests                                                                                                | quality/regression    | `tests/e2e/dashboard.spec.ts`, `src/**/*.test.ts`, `tests/*.test.ts`                                                                        |
+| Conservative Claude settings (no bypass, outside-dir blocks, `.env*` denies, push/merge ask), read-only reviewers, deterministic Prettier hook                                                                         | T6, T7, T9            | `.claude/`, `tests/claude-config.test.ts`                                                                                                   |
+| CI read-only (`contents: read`), SHA-pinned actions, frozen lockfile, no secrets/privileged triggers, Playwright chromium install + e2e + build smoke                                                                  | T6, T7, supply chain  | `.github/workflows/ci.yml`, `tests/repository-ci.test.ts`                                                                                   |
+| $0 spend: no external API keys/providers/paid resources; no silent metered routes                                                                                                                                      | T10                   | Dependencies/config/tests; no network in sandbox/tests                                                                                      |
 
 ## Remaining required controls before additional product capabilities ship
 
@@ -179,20 +193,29 @@ These are **not implemented** and must be satisfied before corresponding externa
   invocation is constructed/tested only structurally on this macOS host and needs verification on a
   Linux host. Verification runs untrusted repository commands under this confinement; host kernel
   and deprecated `sandbox-exec` behavior are part of the trusted computing base. Resource limits
-  cover timeout/output/process-group kill, not strict CPU/memory/disk quotas. Symlink targets outside
-  the workspace are hashed as text and read denial depends on the sandbox backend's path rules.
+  cover timeout/output/process-group kill and forced settlement of the control-plane wait, not strict
+  CPU/memory/disk quotas; a detached descendant that creates a new session on macOS can outlive the
+  command until it exits. Symlink targets outside the workspace are hashed as text (symlinked parent
+  directories are rejected) and read denial depends on the sandbox backend's path rules.
 - **Snapshot scope:** working-tree snapshots copy the git file list plus root `node_modules` (not
   nested monorepo `node_modules`; ignored local build artifacts are not copied). Git-ref checkouts
-  have no installed dependencies. Submodule contents are not materialized/parsed. Test parsers are
-  deterministic heuristics across JS/TS, Python, Go, Rust and JVM patterns; human review is still
-  required for any modified existing test file.
+  have no installed dependencies. Submodule contents are not materialized/parsed; a gitlink entry is
+  recorded in baselines but not materialized in candidate workspaces. Test parsers are deterministic
+  heuristics across JS/TS, Python, Go, Rust and JVM patterns; human review is still required for any
+  modified existing test file.
 - **Store protection:** SQLite/artifacts rely on owner-only filesystem permissions (0700/0600
-  best-effort), not encryption or tamper-evident ledgers; a host-level attacker with write access
-  can forge state, though artifact download verifies stored sha256 digests.
+  best-effort), not encryption or tamper-evident ledgers; an existing store directory that is not
+  owner-only is refused rather than chmodded. A host-level attacker with write access can forge
+  state, though artifact download verifies stored sha256 digests.
 - **Single-host local control plane:** HTTP server binds loopback by default; if bound to a
-  non-loopback address there is no authentication/TLS layer (local trust model). SSE supports one
-  writer per event row and polls cross-process writes; multiple processes sharing a store are safe
-  for claims/fencing/recovery but are not a clustered deployment.
+  non-loopback address there is no authentication/TLS layer or API rate limiting (local trust
+  model). SSE supports one writer per event row and polls cross-process writes; multiple processes
+  sharing a store are safe for claims/fencing/recovery but are not a clustered deployment.
+- **Draft markdown:** draft bundles are local files served as `text/plain`; repository names, test
+  titles or other untrusted repository text can appear in `draft-pr.md`, so reviewers should view it
+  in a markdown renderer that sanitizes HTML.
+- **Browser/performance coverage:** Playwright E2E and Axe scans run in Chromium only; Firefox/WebKit
+  behavior and formal load/performance testing are not covered.
 - **AI tooling assurance:** Claude Code CLI was not installed in the environment, so live
   permissions, `/proofrail-review` and `claude doctor` were not exercised; contract tests validate
   structure/hook behavior only.

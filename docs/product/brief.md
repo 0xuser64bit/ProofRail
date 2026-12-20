@@ -81,8 +81,9 @@ The [threat model](../security/threat-model.md) explains the threats behind thes
 - SQLite durable workflow: leases/fencing, heartbeat, cancellation, graceful release, crash
   recovery, append-only evidence/approval records, idempotent draft bundle outbox and
   digest-verified artifact serving.
-- Human approval boundary: clean runs require approval for promotion; integrity findings require an
-  explicit reviewer note; drafts are local files only and never merged or approved automatically.
+- Human approval boundary: clean runs require approval for promotion; approving any run with
+  integrity findings requires an explicit reviewer note (rejection does not); drafts are local files
+  only and never merged or approved automatically.
 
 **Explicitly not implemented (no placeholders without a dedicated slice, ADR and threat-model update):**
 

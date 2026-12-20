@@ -68,9 +68,12 @@ Supported variables (no others exist):
 - Pino redaction is defense in depth; do not log raw environments, headers, request bodies or
   provider responses. Verification worker env is rebuilt from scratch and excludes host secrets.
 - Target repository local private files (`.env*` except examples, `.envrc`, `.npmrc`, `.netrc`,
-  `.ssh`, `.aws`, `.kube`, `.direnv`, `.omega`, `.proofrail`, local Claude settings) are excluded
-  symmetrically from baseline/candidate manifests and workspace snapshots. Keep exclusions
-  symmetric and tested when changing them.
+  `.pgpass`, `.ssh`, `.aws`, `.kube`, `.gnupg`, `.docker`, `.direnv`, `.omega`, `.proofrail`, local
+  Claude settings) are excluded symmetrically from baseline/candidate manifests, workspace
+  snapshots and draft patches. Paths whose parent directory is a symlink are rejected rather than
+  followed. Keep exclusions symmetric and tested when changing them.
+- `PROOFRAIL_STORE_DIR`/`--store`: new store directories are created owner-only (`0700`); an existing
+  directory that is not owner-only is refused without changing its permissions.
 
 ## 4. Development loop
 

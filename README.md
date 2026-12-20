@@ -41,8 +41,9 @@ Open the URL printed in the structured log (`proofrail serve ...`), then:
 3. _Start verification_ with a candidate (`working-tree` or git ref) and verification command. The
    command runs inside sandbox confinement with a sanitized environment, no network, and writes
    limited to the run workspace.
-4. Review findings and verification evidence. Clean runs are ready for approval; integrity findings
-   require a reviewer note before approval. Reject or retry as needed.
+4. Review findings and verification evidence. Clean runs are ready for approval; approving any run
+   with integrity findings requires an explicit reviewer note (rejecting does not). Reject or retry
+   as needed.
 5. Approved runs generate a local draft handoff bundle (`draft-pr.md`, `evidence.json`,
    `candidate.patch`) once, idempotently. Proofrail never opens, approves or merges pull requests.
 
@@ -68,24 +69,33 @@ machine-readable.
 The deterministic policy (versioned in `src/domain/policy.ts`, 19 rules) compares the candidate
 against the trusted baseline manifest:
 
-- **Tests:** deleted files, removed test cases (multi-set title diff), added skip/todo/focus-only
-  directives (`it.skip`, `describe.only`, `xit`, `fit`, Python/Go/Rust/Java markers), decreased
-  assertion counts, and any modified existing test file (requiring explicit human review).
-- **Protected inputs:** changed/deleted/added test runner and TypeScript configs, CI workflows,
-  quality-gate configs, fixtures/snapshots, and package.json verification scripts.
-- **Advisory changes:** manifest/lockfile changes outside verification scripts, newly added CI or
-  quality-gate configs.
+- **Tests:** code files under test directories (`tests/`, `__tests__/`, `spec/`, `e2e/`) and
+  test-pattern files are protected. Deleted files, removed test cases (multi-set title diff), added
+  skip/todo/focus/conditional directives (`it.skip`, `it.concurrent.skip`, `it.skipIf`,
+  `describe.only`, `xit`, `fit`, Python/Go/Rust/Java markers, module-level `pytestmark`), decreased
+  assertion counts, and any modified existing test file require explicit human review.
+- **Protected inputs:** changed/deleted/added test runner and TypeScript configs (including JSON
+  runner configs, Prettier/coverage/lint configs), CI workflows, quality-gate configs,
+  fixtures/snapshots, all `package.json` scripts and embedded runner/coverage/execution config, and
+  build/test manifests (`Makefile`, `GNUmakefile`, `justfile`, `pyproject.toml`, `setup.cfg`,
+  `setup.py`, `Cargo.toml`, `pom.xml`, Gradle, `composer.json`, `Pipfile`, `Gemfile`, workspace and
+  task-runner configs). Newly added CI or quality-gate configs require review too.
+- **Advisory changes:** lockfile and dependency-manifest changes outside protected scripts/config,
+  and added lockfiles. Approving any run with findings still requires a reviewer note.
 - **Fail-closed behavior:** missing/corrupt baseline manifests, invalid revisions, unsafe paths,
-  oversized repos, unavailable sandbox, timeouts, and unexpected errors stop the run with structured
-  error codes and evidence.
+  symlink-traversing snapshot paths, working-tree drift after verification, oversized repos,
+  unavailable sandbox, timeouts, and unexpected errors stop the run/promotion with structured error
+  codes and evidence.
 
 New test files and assertions are additive and allowed unless they contain skip/focus directives.
 
 ## Verification isolation and evidence
 
 - Candidate working trees are snapshotted into a fresh temp workspace: only git-tracked/untracked
-  non-ignored files plus root `node_modules` are copied; `.git`, `.proofrail`, `.env*`, `.npmrc`,
-  `.netrc`, `.ssh`/`.aws`/`.kube` credential paths and local Claude/Omega configs are excluded.
+  non-ignored files plus root `node_modules` are copied; `.git`, `.proofrail`, `.env*` except
+  examples, `.npmrc`, `.netrc`, `.pgpass`, `.ssh`/`.aws`/`.kube`/`.gnupg`/`.docker` credential paths
+  and local Claude/Omega configs are excluded. Paths whose parent directory is a symlink are
+  rejected as unsafe instead of following them outside the repository.
 - Commands execute via `/bin/sh -c` inside:
   - **macOS `sandbox-exec`**: deny network, deny writes outside the run directory, deny reads of
     host home directories and sensitive system paths, sanitized env (`HOME`/`TMPDIR` in run dir).
@@ -93,7 +103,10 @@ New test files and assertions are additive and allowed unless they contain skip/
     run directory only, cleared environment.
   - If neither backend is available, runs fail with `SANDBOX_UNAVAILABLE`; there is no unsandboxed
     fallback.
-- Output is capped (32 KB per stream), ANSI/control-stripped, and redacts common credential shapes.
+- Output is capped (32 KB per stream), ANSI/control-stripped, and redacts common credential shapes
+  (Bearer/Basic auth, GitHub/AWS/OpenAI-style keys, JWTs, PEM private keys, URL credentials, and
+  secret-named assignments). Timeout/cancellation kill the process group and force-settle promptly
+  if a detached descendant keeps stdio pipes open.
 - Runs execute in a durable SQLite workflow with leases and fencing tokens, heartbeat renewal,
   cancellation, graceful shutdown release, and crash recovery that only reclaims expired leases or
   dead owner PIDs (safe alongside another local process sharing the store).
@@ -101,12 +114,17 @@ New test files and assertions are additive and allowed unless they contain skip/
   digest, integrity report digest, verification result/tool versions, and later approval/promotion
   records. Artifacts record SHA-256 digests and are re-verified on download.
 - Promotion uses an outbox row keyed by `draft-bundle:<runId>` and atomic file writes, so retries
-  and crashes do not duplicate bundles or artifact records.
+  and crashes do not duplicate bundles or artifact records. Working-tree promotions re-scan the
+  candidate manifest digest before and after artifact generation and fail closed if the working
+  tree changed after verification; patch exclusions come from the same case-insensitive
+  private-file classifier used for snapshots.
 
 ## Security model
 
 - Server binds `127.0.0.1` by default; state lives in an owner-only store directory
-  (`mode 0700`, DB/artifacts `0600`) outside Git (`.proofrail/` ignored).
+  (`mode 0700`, DB/artifacts `0600`) outside Git (`.proofrail/` ignored). New store directories are
+  created `0700`; existing directories that are not owner-only are refused without changing their
+  permissions.
 - API input is validated with strict Zod schemas; bodies capped at 64 KB; JSON content type
   required; cross-origin and `Sec-Fetch-Site: cross-site` mutations rejected; loopback Host/port
   validated against DNS rebinding; no CORS headers.
@@ -213,8 +231,14 @@ controls and hermetic tests.
 ## Known limitations
 
 - Verification sandbox backends are implemented for macOS `sandbox-exec` (deprecated by Apple but
-  functional here) and Linux `bubblewrap`; the Linux path was not executable on this macOS host.
-  Hosts lacking both fail closed.
+  functional here) and Linux `bubblewrap`; the Linux invocation is structurally unit-tested but was
+  not executed on this macOS host. Hosts lacking both fail closed. Timeout/cancel force-settle the
+  control plane promptly, but a detached descendant that creates a new session on macOS may outlive
+  the command until it exits; Linux `bwrap` uses a PID namespace. Resource limits are not strict
+  CPU/memory/disk quotas.
+- Working-tree snapshots reject symlink-traversing paths and copy root `node_modules` symlinks
+  as-is; a local `node_modules` entry can still point at host paths readable inside the sandbox
+  rules (home/temp trees are denied).
 - The working-tree snapshot copies root `node_modules` but not nested monorepo `node_modules`
   directories; git-ref checkouts run without installed dependencies.
 - Git submodules are recorded as gitlink hashes but their contents are not materialized or parsed.
@@ -222,7 +246,11 @@ controls and hermetic tests.
   test layouts; existing test file modifications always require human review regardless.
 - SQLite storage is protected by filesystem permissions, not at-rest encryption.
 - Draft bundles are local files; no remote GitHub PR is created. Custom stores placed inside a target
-  repository should be gitignored so they are not included in working-tree snapshots.
+  repository should be gitignored so they are not included in working-tree snapshots. Draft markdown
+  is served as `text/plain`, but untrusted repository names or test titles can appear in the local
+  markdown; view it in a sanitizing renderer.
+- Browser E2E coverage is Chromium-only; Firefox/WebKit compatibility and formal load/performance
+  testing are not covered.
 
 ## License
 
