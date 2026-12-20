@@ -116,6 +116,14 @@ describe('proofrail CLI', () => {
     expect(result.stdout).toBe('proofrail 0.2.0\n');
   });
 
+  it('prints command-specific help without loading configuration', () => {
+    const result = run(['verify', '--help'], { PROOFRAIL_ENV: 'invalid' });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('Usage: proofrail verify');
+    expect(result.stdout).toContain('--candidate');
+  });
+
   it('fails safely and clearly on invalid configuration without echoing values', () => {
     const invalidEnvironment = 'staging-secret-sentinel';
     const invalidLogLevel = 'verbose-secret-sentinel';
@@ -240,6 +248,9 @@ describe('proofrail CLI', () => {
 
       const shown = runJson(['runs', 'show', runId, '--store', storeDir]);
       expect(shown.body['id']).toBe(runId);
+      const extraShowArg = run(['runs', 'show', runId, 'extra', '--store', storeDir]);
+      expect(extraShowArg.status).toBe(2);
+      expect(extraShowArg.stderr).toContain('Unexpected argument: extra');
       const runList = runJson(['runs', 'list', '--store', storeDir]);
       expect(runList.body['total']).toBe(1);
 

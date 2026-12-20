@@ -965,6 +965,9 @@ async function runsCommand(args: readonly string[], config: AppConfig): Promise<
     if (runId === undefined) {
       throw new UsageError('runs show requires a run id', 'runs');
     }
+    if (flags.positionals.length > 2) {
+      throw new UsageError(`Unexpected argument: ${flags.positionals[2] ?? ''}`, 'runs');
+    }
     const opened = openStore(storeDir);
     try {
       const detail = opened.store.getRun(runId);
@@ -1143,6 +1146,17 @@ export async function runCli(argv: readonly string[] = process.argv.slice(2)): P
   }
   if (first === '--version' || first === '-v') {
     process.stdout.write(`${APP_NAME} ${APP_VERSION}\n`);
+    return 0;
+  }
+  const helpCommand = argv[0];
+  const helpFlag = argv[1];
+  if (
+    argv.length === 2 &&
+    helpCommand !== undefined &&
+    Object.prototype.hasOwnProperty.call(COMMAND_USAGE, helpCommand) &&
+    (helpFlag === '--help' || helpFlag === '-h')
+  ) {
+    process.stdout.write(COMMAND_USAGE[helpCommand] ?? USAGE);
     return 0;
   }
 
