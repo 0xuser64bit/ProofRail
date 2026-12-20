@@ -46,6 +46,21 @@ describe('parseTestFile', () => {
     expect(meta.assertions).toBe(1);
   });
 
+  it('detects chained and conditional JavaScript skip/focus directives', () => {
+    const content = [
+      "it.skipIf(true)('conditional', () => { expect(1).toBe(1); });",
+      "test.concurrent.skip('chained', () => {});",
+      "it.each([1])('each skip', () => {}).skip;",
+      "test.skip('normal', () => {});",
+      "describe.only('focused suite', () => { test('inner', () => {}); });",
+    ].join('\n');
+
+    const meta = parseTestFile(content, 'tests/directives.test.ts');
+
+    expect(meta.skips).toBe(4);
+    expect(meta.focuses).toBe(1);
+  });
+
   it('extracts Python tests, assertions, and skip markers', () => {
     const content = [
       'import pytest',
@@ -55,13 +70,16 @@ describe('parseTestFile', () => {
       '@pytest.mark.skip',
       'def test_beta():',
       '    pass',
+      'pytestmark = pytest.mark.skip(reason="module")',
+      'def test_gamma():',
+      '    assert True',
     ].join('\n');
 
     const meta = parseTestFile(content, 'service/tests/test_alpha.py');
 
-    expect(meta.titles).toEqual(['test_alpha', 'test_beta']);
-    expect(meta.assertions).toBe(2);
-    expect(meta.skips).toBe(1);
+    expect(meta.titles).toEqual(['test_alpha', 'test_beta', 'test_gamma']);
+    expect(meta.assertions).toBe(3);
+    expect(meta.skips).toBe(2);
   });
 
   it('extracts Go tests and failure assertions', () => {

@@ -218,6 +218,12 @@ describe('analyzeIntegrity', () => {
 
     expect(ruleIds(findings)).toEqual(['TEST_SKIP_DIRECTIVE_ADDED']);
     expect(findings[0]?.severity).toBe('critical');
+
+    const conditional = analyze(
+      [plainFile('src/app.ts', 'source')],
+      [testFile('tests/conditional.test.ts', "it.skipIf(true)('later', () => { expect(1).toBe(1); });")],
+    );
+    expect(ruleIds(conditional)).toContain('TEST_SKIP_DIRECTIVE_ADDED');
   });
 
   it('flags protected config, CI, quality gate, and fixture changes', () => {

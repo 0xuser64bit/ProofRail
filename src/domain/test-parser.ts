@@ -28,19 +28,23 @@ export const MAX_PARSE_BYTES = 512 * 1024;
 
 const JS_CASE_CALL =
   /(?:^|[^\w.$])(it|test)(?:\s*\.\s*(only|skip|todo|concurrent|sequential|fails))?\s*\(\s*(['"`])([^'"`\n]{1,300})\3|(?:^|[^\w.$])(fit|xit|ftest|xtest)\s*\(\s*(['"`])([^'"`\n]{1,300})\6/g;
-const JS_MODIFIER_DIRECTIVE =
-  /(?:^|[^\w.$])(?:it|test|describe|context|suite)\s*\.\s*(only|skip|todo)\b/g;
-const JS_PREFIX_SKIP = /(?:^|[^\w.$])(?:xdescribe|xit|xtest)\s*\(/g;
-const JS_PREFIX_FOCUS = /(?:^|[^\w.$])(?:fdescribe|fit|ftest)\s*\(/g;
+const JS_DECLARATION_CHAIN =
+  /(?:^|[^\w.$])(?:it|test|describe|context|suite)((?:\s*\.\s*[A-Za-z_$][\w$]*)*)/g;
+const JS_CALL_CHAIN_DIRECTIVE =
+  /(?:^|[^\w.$])(?:it|test|describe|context|suite)\b[^\n;]*?\)\s*\.\s*(only|skip|todo|skipIf|todoIf)\b/g;
+const JS_PREFIX_SKIP = /(?:^|[^\w.$])(?:xdescribe|xit|xtest|xcontext)\s*\(/g;
+const JS_PREFIX_FOCUS = /(?:^|[^\w.$])(?:fdescribe|fit|ftest|fcontext)\s*\(/g;
 const PY_TEST_DEF = /^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(/;
 const PY_SKIP_DIRECTIVE =
-  /@(?:pytest\.mark\.|unittest\.)?skip(?:if|Unless)?\b|pytest\.skip\s*\(|self\.skipTest\s*\(/;
+  /@(?:pytest\.mark\.|unittest\.)?skip(?:if|Unless)?\b|(?:pytest\.mark\.|unittest\.)skip(?:if|Unless)?\b|pytest\.skip\s*\(|self\.skipTest\s*\(/;
 const GO_TEST_DEF = /^\s*func\s+(Test[A-Za-z0-9_]*)\s*\(/;
 const GO_SKIP_DIRECTIVE = /\bt\.Skip(?:f|Now)?\s*\(/;
 const RUST_TEST_ATTR = /#\[\s*test\s*\]/;
 const RUST_IGNORE_ATTR = /#\[\s*ignore\b/;
 const JAVA_TEST_ATTR = /@Test\b/;
-const JAVA_SKIP_ATTR = /@(?:Disabled|Ignore)\b/;
+const JAVA_SKIP_ATTR = /@(?:[A-Za-z0-9_.]+\.)?(?:Disabled|Ignore)\b/;
+
+const JS_SKIP_MODIFIERS = new Set(['skip', 'todo', 'skipIf', 'todoIf']);
 
 const JS_ASSERTIONS: readonly RegExp[] = [/\bexpect\s*\(/g, /\bassert(?:\.\w+)?\s*\(/g];
 const PYTHON_ASSERTIONS: readonly RegExp[] = [
@@ -116,11 +120,30 @@ export function parseTestFile(content: string, relativePath: string): TestFileMe
           titles.push(title.trim());
         }
       }
-      for (const match of line.matchAll(JS_MODIFIER_DIRECTIVE)) {
+      for (const match of line.matchAll(JS_DECLARATION_CHAIN)) {
+        const chain = match[1] ?? '';
+        let skipDirective = false;
+        let focusDirective = false;
+        for (const modifier of chain.split('.')) {
+          const name = modifier.trim();
+          if (name === 'only') {
+            focusDirective = true;
+          } else if (JS_SKIP_MODIFIERS.has(name)) {
+            skipDirective = true;
+          }
+        }
+        if (skipDirective) {
+          skips += 1;
+        }
+        if (focusDirective) {
+          focuses += 1;
+        }
+      }
+      for (const match of line.matchAll(JS_CALL_CHAIN_DIRECTIVE)) {
         const directive = match[1];
         if (directive === 'only') {
           focuses += 1;
-        } else if (directive === 'skip' || directive === 'todo') {
+        } else if (directive !== undefined) {
           skips += 1;
         }
       }
