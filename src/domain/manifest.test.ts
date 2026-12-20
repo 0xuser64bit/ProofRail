@@ -177,6 +177,24 @@ describe('manifest capture and workspace scanning', () => {
     }
   });
 
+  it('rejects working-tree snapshots with too many files before copying', async () => {
+    const repo = createTestGitRepo();
+    const temp = createTestDir();
+    try {
+      repo.write('src/a.ts', 'export const a = 1;\n');
+      repo.commit('initial');
+      const root = await resolveRepositoryRoot(repo.root);
+      const tooMany = Array.from({ length: 50_001 }, (_, index) => `src/file-${String(index)}.ts`);
+      await expect(copyWorkingTree(root, join(temp, 'workspace'), tooMany)).rejects.toMatchObject({
+        code: 'REPOSITORY_TOO_LARGE',
+      });
+      await expect(fs.stat(join(temp, 'workspace'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fs.rm(temp, { recursive: true, force: true });
+      repo.cleanup();
+    }
+  });
+
   it('rejects snapshot paths whose parent directory is a symlink escape', async () => {
     const repo = createTestGitRepo();
     const temp = createTestDir();

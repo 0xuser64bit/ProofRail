@@ -319,6 +319,9 @@ export async function copyWorkingTree(
   relativePaths: readonly string[],
   options: { readonly signal?: AbortSignal } = {},
 ): Promise<void> {
+  if (relativePaths.length > MAX_FILES) {
+    throw new GitError('REPOSITORY_TOO_LARGE', `Repository has more than ${MAX_FILES} files`);
+  }
   const rootReal = await fs.realpath(root);
   await fs.mkdir(workspaceDir, { recursive: true });
   for (const relativePath of relativePaths) {
