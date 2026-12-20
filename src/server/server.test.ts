@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { request as httpRequest } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { captureGitManifest } from '../domain/manifest.ts';
@@ -8,7 +9,7 @@ import { createLogger } from '../logging/logger.ts';
 import { createRuntime, type ProofrailRuntime } from '../runtime.ts';
 import { openDatabase } from '../storage/database.ts';
 import { createStore } from '../storage/store.ts';
-import type { ServerAddress } from '../server/server.ts';
+import { createProofrailServer, type ServerAddress } from '../server/server.ts';
 import type { SandboxAvailability } from '../verification/sandbox.ts';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { VerificationRequest, VerificationResult } from '../verification/runner.ts';
@@ -885,6 +886,42 @@ describe('Proofrail HTTP API', () => {
       await degraded.runtime.close();
       degraded.repo.cleanup();
       await fs.rm(degraded.baseDir, { recursive: true, force: true });
+    }
+  });
+
+  it('allows retrying listen after an address-in-use failure', async () => {
+    const blocker = createNetServer();
+    await new Promise<void>((resolveListen) => {
+      blocker.listen(0, '127.0.0.1', () => {
+        resolveListen();
+      });
+    });
+    const blockerAddress = blocker.address();
+    if (blockerAddress === null || typeof blockerAddress === 'string') {
+      blocker.close();
+      throw new Error('Expected TCP address');
+    }
+    const server = createProofrailServer({
+      store: harness.runtime.store,
+      processor: { wake: () => undefined },
+      logger: silentLogger,
+      artifactsDir: join(harness.baseDir, 'retry-artifacts'),
+      sandbox: fakeSandbox,
+      uiDir: harness.uiDir,
+    });
+    try {
+      await expect(server.listen('127.0.0.1', blockerAddress.port)).rejects.toMatchObject({
+        code: 'EADDRINUSE',
+      });
+      await new Promise<void>((resolveClose) => {
+        blocker.close(() => {
+          resolveClose();
+        });
+      });
+      const address = await server.listen('127.0.0.1', 0);
+      expect(address.port).toBeGreaterThan(0);
+    } finally {
+      await server.close();
     }
   });
 

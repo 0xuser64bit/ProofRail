@@ -865,6 +865,9 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
       await new Promise<void>((resolveListen, rejectListen) => {
         const onError = (error: Error): void => {
           server.removeListener('listening', onListening);
+          if (httpServer === server) {
+            httpServer = null;
+          }
           rejectListen(error);
         };
         const onListening = (): void => {
