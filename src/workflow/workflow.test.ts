@@ -736,6 +736,27 @@ describe('idempotent draft bundle promotion', () => {
     expect(fixture.store.getRunSummary(run.id)?.promotedAt).not.toBeNull();
   });
 
+  it('excludes modified private files while keeping allowed env templates in patches', async () => {
+    fixture.repo.write('.npmrc', '//registry.example/:_authToken=private-patch-sentinel\n');
+    fixture.repo.write('.env.example', 'PUBLIC_TEMPLATE=1\n');
+    fixture.repo.git(['add', '.env.example']);
+    const run = await runToApproval();
+    const promoted = await promoteRun({
+      store: fixture.store,
+      runId: run.id,
+      artifactsDir: fixture.artifactsDir,
+    });
+    expect(promoted.ok).toBe(true);
+    const patch = await fs.readFile(
+      join(fixture.artifactsDir, run.id, 'candidate.patch'),
+      'utf8',
+    );
+    expect(patch).toContain('.env.example');
+    expect(patch).toContain('PUBLIC_TEMPLATE=1');
+    expect(patch).not.toContain('.npmrc');
+    expect(patch).not.toContain('private-patch-sentinel');
+  });
+
   it('fails closed when the working tree drifts from the verified candidate digest', async () => {
     const run = await runToApproval();
     const sourcePath = join(fixture.repo.root, 'src', 'math.ts');

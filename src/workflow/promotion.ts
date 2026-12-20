@@ -14,25 +14,36 @@ import type {
 
 const MAX_PATCH_BYTES = 2 * 1024 * 1024;
 
-// Pathspec magic keeps local private/credential files out of draft patches even
-// when a repository happens to track them.
-const PRIVATE_PATCH_EXCLUDES: readonly string[] = [
-  ':(exclude,glob)**/.env',
-  ':(exclude,glob)**/.env.*',
-  ':(exclude,glob)**/.envrc',
-  ':(exclude,glob)**/.npmrc',
-  ':(exclude,glob)**/.netrc',
-  ':(exclude,glob)**/.pypirc',
-  ':(exclude,glob)**/.git-credentials',
-  ':(exclude,glob)**/.ssh/**',
-  ':(exclude,glob)**/.aws/**',
-  ':(exclude,glob)**/.kube/**',
-  ':(exclude,glob)**/.direnv/**',
-  ':(exclude,glob)**/.omega/**',
-  ':(exclude,glob)**/.proofrail/**',
-  ':(exclude,glob)**/.claude/settings.local.json',
-  ':(exclude,glob)**/CLAUDE.local.md',
-];
+// Keep local private/credential files out of draft patches even when a
+// repository happens to track them. Excludes are derived from the same
+// case-insensitive classifier used for snapshots so allowed templates such as
+// .env.example are not dropped accidentally.
+async function privateDiffExcludes(
+  repoPath: string,
+  diffArgs: readonly string[],
+): Promise<string[]> {
+  const listed = await runGit(repoPath, [
+    'diff',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    ...diffArgs,
+    '--',
+    '.',
+  ]);
+  const excludes: string[] = [];
+  for (const path of listed.stdout.toString('utf8').split('\0')) {
+    if (path.length === 0) {
+      continue;
+    }
+    if (!isSafeRelativePath(path) || isLocalPrivateFile(path)) {
+      excludes.push(`:(exclude,literal)${path}`);
+    }
+  }
+  return excludes;
+}
 
 export interface PromotionSuccess {
   readonly ok: true;
@@ -113,6 +124,7 @@ async function buildCandidatePatch(run: RunDetail): Promise<PatchResult> {
           truncated: false,
         };
       }
+      const excludes = await privateDiffExcludes(run.repoPath, [baseline, candidateCommit]);
       const diff = await runGit(run.repoPath, [
         'diff',
         '--binary',
@@ -123,10 +135,11 @@ async function buildCandidatePatch(run: RunDetail): Promise<PatchResult> {
         candidateCommit,
         '--',
         '.',
-        ...PRIVATE_PATCH_EXCLUDES,
+        ...excludes,
       ]);
       patch = diff.stdout.toString('utf8');
     } else {
+      const excludes = await privateDiffExcludes(run.repoPath, [baseline]);
       const diff = await runGit(run.repoPath, [
         'diff',
         '--binary',
@@ -136,7 +149,7 @@ async function buildCandidatePatch(run: RunDetail): Promise<PatchResult> {
         baseline,
         '--',
         '.',
-        ...PRIVATE_PATCH_EXCLUDES,
+        ...excludes,
       ]);
       patch = diff.stdout.toString('utf8');
       const untracked = await listUntrackedPaths(run.repoPath);
