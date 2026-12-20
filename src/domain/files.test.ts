@@ -55,6 +55,9 @@ describe('repository path helpers', () => {
     '.ssh/.env.example',
     '.aws/.env.sample',
     '.proofrail/.env.example',
+    '.gnupg/private-keys-v1.d/key',
+    '.docker/config.json',
+    '.pgpass',
   ])('treats %s as a local environment file', (path) => {
     expect(isLocalPrivateFile(path)).toBe(true);
   });

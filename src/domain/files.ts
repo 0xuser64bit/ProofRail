@@ -106,12 +106,22 @@ function classifyCodeExtension(base: string): FileKind | undefined {
 }
 
 const ENV_FILE_PATTERN = /^\.env(?:\..+)?$/;
-const PRIVATE_DIRECTORIES = new Set(['.direnv', '.aws', '.ssh', '.kube', '.omega', '.proofrail']);
+const PRIVATE_DIRECTORIES = new Set([
+  '.direnv',
+  '.aws',
+  '.ssh',
+  '.kube',
+  '.gnupg',
+  '.docker',
+  '.omega',
+  '.proofrail',
+]);
 const PRIVATE_BASENAMES = new Set([
   '.envrc',
   '.npmrc',
   '.netrc',
   '.pypirc',
+  '.pgpass',
   '.git-credentials',
   'claude.local.md',
 ]);
