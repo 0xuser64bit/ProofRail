@@ -367,15 +367,24 @@ describe('analyzeIntegrity', () => {
       [addedConfig],
     );
     expect(ruleIds(added)).toEqual(['TEST_CONFIG_CHANGED']);
+
+    const moduleTypeChanged = analyze(
+      [packageFile(JSON.stringify({ scripts: { test: 'jest' }, type: 'module' }))],
+      [packageFile(JSON.stringify({ scripts: { test: 'jest' }, type: 'commonjs' }))],
+    );
+    expect(ruleIds(moduleTypeChanged)).toEqual(['TEST_CONFIG_CHANGED']);
+    expect(moduleTypeChanged[0]?.approvalRequired).toBe(true);
   });
 
-  it('requires approval when a new quality gate configuration is added', () => {
+  it('requires approval when a new quality gate or CI workflow is added', () => {
     const findings = analyze(
       [plainFile('src/app.ts', 'source')],
-      [plainFile('codecov.yml', 'quality-gate')],
+      [plainFile('codecov.yml', 'quality-gate'), plainFile('.github/workflows/new.yml', 'ci')],
     );
-    expect(ruleIds(findings)).toEqual(['QUALITY_GATE_ADDED']);
-    expect(findings[0]).toMatchObject({ severity: 'medium', approvalRequired: true });
+    expect(ruleIds(findings).sort()).toEqual(['CI_WORKFLOW_ADDED', 'QUALITY_GATE_ADDED']);
+    for (const finding of findings) {
+      expect(finding.approvalRequired).toBe(true);
+    }
   });
 
   it('fails closed when a test file becomes unparseable or binary', () => {

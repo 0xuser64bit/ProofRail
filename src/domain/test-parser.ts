@@ -16,11 +16,21 @@ export const PROTECTED_PACKAGE_CONFIG_KEYS = [
   'babel',
   'c8',
   'eslintConfig',
+  'exports',
+  'imports',
   'jest',
+  'main',
   'mocha',
+  'module',
   'nyc',
+  'overrides',
+  'packageManager',
+  'pnpm',
   'prettier',
+  'resolutions',
+  'type',
   'vitest',
+  'workspaces',
 ] as const;
 
 export const packageFileMetaSchema = z.object({

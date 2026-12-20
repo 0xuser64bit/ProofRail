@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '2026-12-20.4';
+export const POLICY_VERSION = '2026-12-20.5';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -130,9 +130,9 @@ export const RULES: readonly RuleDefinition[] = [
   {
     id: 'CI_WORKFLOW_ADDED',
     title: 'CI workflow added',
-    description: 'A new CI workflow or action definition was added.',
+    description: 'A new CI workflow or action definition was added and requires review.',
     severity: 'low',
-    approvalRequired: false,
+    approvalRequired: true,
     category: 'ci',
   },
   {
