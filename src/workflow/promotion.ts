@@ -669,6 +669,7 @@ export async function processPendingPromotions(options: {
       store: options.store,
       runId: outbox.runId,
       artifactsDir: options.artifactsDir,
+      waitTimeoutMs: 0,
     });
     if (result.ok) {
       processed += 1;

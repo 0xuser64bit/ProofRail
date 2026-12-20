@@ -859,6 +859,34 @@ describe('idempotent draft bundle promotion', () => {
     ).toHaveLength(1);
   });
 
+  it('does not block startup when a pending promotion is claimed concurrently', async () => {
+    const run = await runToApproval();
+    const begun = fixture.store.beginPromotion(run.id);
+    if (!begun.ok || begun.outbox === null) {
+      throw new Error('Expected pending outbox');
+    }
+    const liveOwner = `promotion:${String(process.pid)}:abcdef`;
+    const outboxId = begun.outbox.id;
+    const racingStore: ProofrailStore = {
+      ...fixture.store,
+      beginPromotion: (runId, now) => {
+        const result = fixture.store.beginPromotion(runId, now);
+        fixture.store.claimPromotion(outboxId, liveOwner, 60_000);
+        return result;
+      },
+    };
+    const started = Date.now();
+    const count = await processPendingPromotions({
+      store: racingStore,
+      artifactsDir: fixture.artifactsDir,
+    });
+    expect(count).toBe(0);
+    expect(Date.now() - started).toBeLessThan(2000);
+    const outbox = fixture.store.listOutbox()[0];
+    expect(outbox).toMatchObject({ status: 'processing', leaseOwner: liveOwner });
+    expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
+  });
+
   it('does not steal a promotion lease renewed after a stale snapshot', async () => {
     const run = await runToApproval();
     const begun = fixture.store.beginPromotion(run.id);
