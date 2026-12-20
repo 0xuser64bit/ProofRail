@@ -42,6 +42,9 @@ describe('repository path helpers', () => {
     '.claude/settings.local.json',
     'CLAUDE.local.md',
     'nested/CLAUDE.local.md',
+    '.ssh/.env.example',
+    '.aws/.env.sample',
+    '.proofrail/.env.example',
   ])('treats %s as a local environment file', (path) => {
     expect(isLocalPrivateFile(path)).toBe(true);
   });

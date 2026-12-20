@@ -147,6 +147,42 @@ function assertWithinRoot(relativePath: string): void {
   }
 }
 
+/**
+ * Refuse paths whose parent directories traverse a symbolic link. Otherwise a
+ * hostile working tree can replace a tracked directory with a symlink and make
+ * snapshotting or hashing read files from outside the repository.
+ */
+async function assertNoSymlinkAncestors(
+  rootDir: string,
+  relativePath: string,
+  rootLabel: string,
+): Promise<void> {
+  const segments = relativePath.split('/');
+  let current = rootDir;
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const segment = segments[index];
+    if (segment === undefined) {
+      return;
+    }
+    current = join(current, segment);
+    let stats;
+    try {
+      stats = await fs.lstat(current);
+    } catch {
+      return;
+    }
+    if (stats.isSymbolicLink()) {
+      throw new GitError(
+        'UNSAFE_PATH',
+        `Repository path traverses a symbolic link in the ${rootLabel}`,
+      );
+    }
+    if (!stats.isDirectory()) {
+      return;
+    }
+  }
+}
+
 /** Build a manifest of the repository files at an immutable git commit. */
 export async function captureGitManifest(root: string, commit: string): Promise<Manifest> {
   const entries = (await listGitTree(root, commit)).filter(
@@ -244,6 +280,7 @@ async function writeTreeEntry(
     // Gitlinks are recorded in manifests but submodule contents are not fetched.
     return;
   }
+  await assertNoSymlinkAncestors(workspaceDir, entry.path, 'snapshot workspace');
   const targetPath = join(workspaceDir, ...entry.path.split('/'));
   const resolved = relative(workspaceDir, targetPath);
   if (resolved.startsWith('..') || isAbsolute(resolved)) {
@@ -297,6 +334,8 @@ export async function copyWorkingTree(
     if (resolvedDestination.startsWith('..') || isAbsolute(resolvedDestination)) {
       throw new GitError('UNSAFE_PATH', 'Snapshot path escapes the workspace');
     }
+    await assertNoSymlinkAncestors(rootReal, relativePath, 'repository');
+    await assertNoSymlinkAncestors(workspaceDir, relativePath, 'snapshot workspace');
     let stats;
     try {
       stats = await fs.lstat(source);
@@ -442,6 +481,7 @@ export async function scanWorkspaceManifest(
   for (const relativePath of relativePaths) {
     throwIfAborted(options.signal);
     assertWithinRoot(relativePath);
+    await assertNoSymlinkAncestors(workspaceDir, relativePath, 'snapshot workspace');
     const absolutePath = join(workspaceDir, ...relativePath.split('/'));
     let stats;
     try {

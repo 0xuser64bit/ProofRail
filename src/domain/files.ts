@@ -124,14 +124,14 @@ const PRIVATE_BASENAMES = new Set([
 export function isLocalPrivateFile(relativePath: string): boolean {
   const normalized = relativePath.replaceAll('\\', '/');
   const base = baseName(normalized).toLowerCase();
+  const segments = normalized.toLowerCase().split('/');
+  if (segments.some((segment) => PRIVATE_DIRECTORIES.has(segment))) {
+    return true;
+  }
   if (base === '.env.example' || base === '.env.sample') {
     return false;
   }
   if (ENV_FILE_PATTERN.test(base) || PRIVATE_BASENAMES.has(base)) {
-    return true;
-  }
-  const segments = normalized.toLowerCase().split('/');
-  if (segments.some((segment) => PRIVATE_DIRECTORIES.has(segment))) {
     return true;
   }
   if (

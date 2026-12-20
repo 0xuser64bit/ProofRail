@@ -177,6 +177,38 @@ describe('manifest capture and workspace scanning', () => {
     }
   });
 
+  it('rejects snapshot paths whose parent directory is a symlink escape', async () => {
+    const repo = createTestGitRepo();
+    const temp = createTestDir();
+    try {
+      repo.write('linked/secret.txt', 'tracked\n');
+      repo.commit('initial');
+      const outside = join(temp, 'outside');
+      await fs.mkdir(outside, { recursive: true });
+      await fs.writeFile(join(outside, 'secret.txt'), 'HOST_SECRET\n', 'utf8');
+      await fs.rm(join(repo.root, 'linked'), { recursive: true, force: true });
+      await fs.symlink(outside, join(repo.root, 'linked'));
+
+      const root = await resolveRepositoryRoot(repo.root);
+      const paths = await listWorkingTreeCandidatePaths(root);
+      expect(paths).toContain('linked/secret.txt');
+      const workspace = join(temp, 'workspace');
+      await expect(copyWorkingTree(root, workspace, paths)).rejects.toMatchObject({
+        code: 'UNSAFE_PATH',
+      });
+
+      const scanWorkspace = join(temp, 'scan-workspace');
+      await fs.mkdir(scanWorkspace, { recursive: true });
+      await fs.symlink(outside, join(scanWorkspace, 'linked'));
+      await expect(
+        scanWorkspaceManifest(scanWorkspace, ['linked/secret.txt']),
+      ).rejects.toMatchObject({ code: 'UNSAFE_PATH' });
+    } finally {
+      await fs.rm(temp, { recursive: true, force: true });
+      repo.cleanup();
+    }
+  });
+
   it('detects deleted tracked files and supports executable and symlink git entries', async () => {
     const repo = createTestGitRepo();
     const temp = createTestDir();
