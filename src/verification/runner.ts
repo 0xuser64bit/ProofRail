@@ -309,32 +309,7 @@ export async function runVerification(
     let cancelled = false;
     let spawnError = false;
     let settled = false;
-
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        killTree(child);
-      },
-      Math.max(1, request.timeoutSeconds * 1000),
-    );
-    timer.unref();
-
-    const onAbort = (): void => {
-      cancelled = true;
-      killTree(child);
-    };
-    if (signalAborted()) {
-      onAbort();
-    } else {
-      request.signal?.addEventListener('abort', onAbort, { once: true });
-    }
-
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      stdout.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
-    });
-    child.stderr?.on('data', (chunk: Buffer | string) => {
-      stderr.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
-    });
+    let forceTimer: NodeJS.Timeout | undefined;
 
     const settle = (exitCode: number | null, signal: NodeJS.Signals | null): void => {
       if (settled) {
@@ -342,6 +317,10 @@ export async function runVerification(
       }
       settled = true;
       clearTimeout(timer);
+      if (forceTimer !== undefined) {
+        clearTimeout(forceTimer);
+        forceTimer = undefined;
+      }
       request.signal?.removeEventListener('abort', onAbort);
       const out = stdout.result();
       const err = stderr.result();
@@ -382,6 +361,55 @@ export async function runVerification(
         }),
       );
     };
+
+    // A descendant that escapes the process group (for example by creating a new
+    // session) can keep inherited stdio pipes open after the direct child exits.
+    // Bound how long the control plane waits after a kill so timeouts and
+    // cancellations always settle promptly.
+    const forceSettleAfterKill = (): void => {
+      if (settled || forceTimer !== undefined) {
+        return;
+      }
+      forceTimer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.removeAllListeners();
+        child.unref();
+        settle(null, null);
+      }, 250);
+      forceTimer.unref();
+    };
+
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        killTree(child);
+        forceSettleAfterKill();
+      },
+      Math.max(1, request.timeoutSeconds * 1000),
+    );
+    timer.unref();
+
+    const onAbort = (): void => {
+      cancelled = true;
+      killTree(child);
+      forceSettleAfterKill();
+    };
+    if (signalAborted()) {
+      onAbort();
+    } else {
+      request.signal?.addEventListener('abort', onAbort, { once: true });
+    }
+
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      stdout.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
+    });
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      stderr.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
+    });
 
     child.on('error', () => {
       spawnError = true;

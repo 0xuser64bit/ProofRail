@@ -249,6 +249,50 @@ describe('independent verification runner', () => {
       expect(truncated.stdout.length).toBeLessThanOrEqual(512);
     });
 
+    it('settles timeouts and cancellations promptly when a detached descendant holds stdio pipes', async () => {
+      await script(
+        'detached.mjs',
+        [
+          "import { spawn } from 'node:child_process';",
+          "const child = spawn(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 8000)'], {",
+          '  detached: true,',
+          "  stdio: 'inherit',",
+          '});',
+          'child.unref();',
+          "console.log('spawned descendant');",
+        ].join('\n'),
+      );
+
+      const timeoutStart = Date.now();
+      const timedOut = await runVerification({
+        command: 'node detached.mjs',
+        workspaceDir,
+        baseDir,
+        timeoutSeconds: 0.4,
+      });
+      expect(timedOut.status).toBe('timed_out');
+      expect(timedOut.timedOut).toBe(true);
+      expect(timedOut.errorCode).toBe('VERIFICATION_TIMED_OUT');
+      expect(Date.now() - timeoutStart).toBeLessThan(3000);
+
+      const controller = new AbortController();
+      const cancelStart = Date.now();
+      const pending = runVerification({
+        command: 'node detached.mjs',
+        workspaceDir,
+        baseDir,
+        timeoutSeconds: 15,
+        signal: controller.signal,
+      });
+      setTimeout(() => {
+        controller.abort();
+      }, 100);
+      const cancelled = await pending;
+      expect(cancelled.status).toBe('cancelled');
+      expect(cancelled.cancelled).toBe(true);
+      expect(Date.now() - cancelStart).toBeLessThan(3000);
+    });
+
     it('respects a signal aborted while the sandbox is being prepared', async () => {
       await script('marker.mjs', 'import fs from "node:fs"; fs.writeFileSync("ran.txt", "yes");');
       const controller = new AbortController();
