@@ -270,6 +270,14 @@ function skeletonPanel() {
   `;
 }
 
+function totalFindings(run) {
+  const counts = run.findingCounts;
+  if (counts === null || counts === undefined) {
+    return 0;
+  }
+  return counts.critical + counts.high + counts.medium + counts.low + counts.info;
+}
+
 function findingSummary(run) {
   const counts = run.findingCounts;
   if (counts === null || counts === undefined) {
@@ -501,7 +509,9 @@ function renderOverview(data) {
                               ${
                                 run.approvalRequired
                                   ? 'Integrity findings need an explicit reviewer note'
-                                  : 'Clean verification ready for approval'
+                                  : totalFindings(run) > 0
+                                    ? 'Verification passed with advisory findings'
+                                    : 'Clean verification ready for approval'
                               }
                               · ${run.candidateRef} · ${formatDateTime(run.createdAt)}
                             </div>
@@ -871,14 +881,18 @@ function runStatusBanner(run) {
     `;
   }
   if (run.status === 'passed') {
+    const advisoryFindings = totalFindings(run);
     return html`
       <div class="banner banner--success">
         ${icons.check}
         <div>
           <p class="banner-title">Verification passed · ready for human review</p>
           <p class="banner-text">
-            The command exited 0 and deterministic analysis found no weakened or altered
-            verification inputs. Approve below to generate the draft PR bundle.
+            ${
+              advisoryFindings > 0
+                ? `The command exited 0 and deterministic analysis found ${pluralize(advisoryFindings, 'advisory finding')} but no approval-required changes. Review the findings and approve below to generate the draft PR bundle.`
+                : 'The command exited 0 and deterministic analysis found no weakened or altered verification inputs. Approve below to generate the draft PR bundle.'
+            }
           </p>
         </div>
       </div>
@@ -919,8 +933,8 @@ function runStatusBanner(run) {
         <div>
           <p class="banner-title">Run cancelled</p>
           <p class="banner-text">
-            ${run.errorMessage ?? 'The run was cancelled before completion.'}
-            ${run.retryOf ? '' : ' Retry to start a fresh verification.'}
+            ${run.errorMessage ?? 'The run was cancelled before completion.'} Retry to start a fresh
+            verification.
           </p>
         </div>
       </div>
@@ -1831,6 +1845,7 @@ function renderBaselineDetail({ baseline }) {
           class="btn btn-primary"
           data-action="open-run-dialog"
           data-repo-id="${baseline.repoId}"
+          data-baseline-id="${baseline.id}"
         >
           ${icons.play}Verify candidate
         </button>
@@ -2806,7 +2821,7 @@ async function populateRunDialogBaselines(dialog, repoId, selectBaselineId = nul
   }
 }
 
-async function openRunDialog(presetRepoId) {
+async function openRunDialog(presetRepoId, presetBaselineId = null) {
   if (state.dialogOpening) {
     return;
   }
@@ -2913,7 +2928,7 @@ async function openRunDialog(presetRepoId) {
     let lastSuggestion = selectedRepo.suggestedVerifyCommand;
     let commandTouched = false;
 
-    void populateRunDialogBaselines(dialogRef.dialog, selectedRepoId);
+    void populateRunDialogBaselines(dialogRef.dialog, selectedRepoId, presetBaselineId);
 
     repoSelect?.addEventListener('change', () => {
       const repoId = repoSelect.value;
@@ -3143,7 +3158,7 @@ const actionHandlers = {
     void openBaselineDialog(element.dataset.repoId ?? undefined);
   },
   'open-run-dialog'(element) {
-    void openRunDialog(element.dataset.repoId ?? undefined);
+    void openRunDialog(element.dataset.repoId ?? undefined, element.dataset.baselineId ?? null);
   },
   async 'dialog-capture-baseline'(element) {
     const dialog = element.closest('dialog');
@@ -3547,6 +3562,22 @@ document.addEventListener('change', (event) => {
     showBaselinePanelLoading();
     void loadBaselineFilesPanel();
   }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) {
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) {
+    return;
+  }
+  if (target.closest('form[data-form="run-approval"]') === null) {
+    return;
+  }
+  // Approve and reject are distinct human decisions; require an explicit button
+  // activation instead of implicit form submission from the reviewer input.
+  event.preventDefault();
 });
 
 document.addEventListener('input', (event) => {

@@ -349,6 +349,10 @@ test('runs verification live, approves once, promotes, and previews artifacts', 
   await expect(page.locator('#reviewer-name')).toHaveValue('');
   await page.locator('#reviewer-name').fill('Ada Lovelace');
   await page.locator('#review-note').fill('Source-only change reviewed.');
+  // Enter in the reviewer field must not implicitly submit an approval.
+  await page.locator('#reviewer-name').press('Enter');
+  await expect(page.locator('#reviewer-name')).toBeVisible();
+  expect(approvalRequests).toHaveLength(0);
   const approve = page.getByRole('button', { name: /Approve run/ });
   const approveBox = await approve.boundingBox();
   expect(approveBox).not.toBeNull();
@@ -849,6 +853,62 @@ test('ignores unrelated live events on the policy page', async ({ page, request 
   await createRunViaApi(request, repoId, baselineId, 'node verify.mjs');
   await page.waitForTimeout(500);
   expect(requests).toEqual([]);
+});
+
+test('preselects the baseline being verified and describes advisory findings accurately', async ({
+  page,
+  request,
+}) => {
+  const { repo } = createRepo('baseline-preselect');
+  const repoId = await registerRepo(request, repo.root);
+  const firstBaselineId = await captureBaseline(request, repoId);
+  repo.write('src/calc.ts', 'export const add = (a: number, b: number): number => b + a;\n');
+  repo.commit('second');
+  const secondBaselineId = await captureBaseline(request, repoId);
+  expect(firstBaselineId).not.toBe(secondBaselineId);
+  const repoName = repo.root.split('/').at(-1) ?? 'repo';
+
+  await page.goto(`/#/baselines/${firstBaselineId}`);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(
+    `Baseline ${firstBaselineId}`,
+  );
+  await page.getByRole('button', { name: /Verify candidate/ }).click();
+  const baselineDialog = page.locator('dialog[open]');
+  await expect(baselineDialog).toBeVisible();
+  await expect
+    .poll(async () => baselineDialog.locator('select[name="baselineId"]').isEnabled())
+    .toBe(true);
+  await expect(baselineDialog.locator('select[name="baselineId"]')).toHaveValue(firstBaselineId);
+  await page.keyboard.press('Escape');
+  await expect(baselineDialog).toHaveCount(0);
+
+  await page.goto('/#/repos');
+  const card = page.locator('.repo-card', { hasText: repoName });
+  await card.getByRole('button', { name: /Start verification/ }).click();
+  const runDialog = page.locator('dialog[open]');
+  await expect(runDialog).toBeVisible();
+  await expect
+    .poll(async () => runDialog.locator('select[name="baselineId"]').isEnabled())
+    .toBe(true);
+  await expect(runDialog.locator('select[name="baselineId"]')).toHaveValue(secondBaselineId);
+  await page.keyboard.press('Escape');
+
+  // Dependency-only package.json changes are advisory: the run passes with a finding.
+  repo.write(
+    'package.json',
+    JSON.stringify({
+      name: repoName,
+      scripts: { test: 'node verify.mjs' },
+      dependencies: { example: '1.0.0' },
+    }),
+  );
+  const runId = await createRunViaApi(request, repoId, secondBaselineId, 'node verify.mjs');
+  await waitForRunStatus(request, runId, ['passed']);
+  await page.goto(`/#/runs/${runId}`);
+  await expect(page.locator('.finding')).toHaveCount(1);
+  await expect(page.locator('.finding')).toContainText('MANIFEST_CHANGED');
+  await expect(page.locator('.banner').first()).toContainText('advisory finding');
+  await expect(page.locator('.banner').first()).not.toContainText('no weakened or altered');
 });
 
 test('ignores stale baseline responses when switching repositories quickly', async ({
