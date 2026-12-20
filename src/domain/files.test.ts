@@ -40,11 +40,13 @@ describe('repository path helpers', () => {
     '.npmrc',
     '.ssh/id_rsa',
     '.claude/settings.local.json',
+    'CLAUDE.local.md',
+    'nested/CLAUDE.local.md',
   ])('treats %s as a local environment file', (path) => {
     expect(isLocalPrivateFile(path)).toBe(true);
   });
 
-  it.each(['.env.example', '.env.sample', 'src/env.ts', '.claude/rules/testing.md'])(
+  it.each(['.env.example', '.env.sample', 'src/env.ts', '.claude/rules/testing.md', 'CLAUDE.md'])(
     'keeps %s outside the local-secret exclusion',
     (path) => {
       expect(isLocalPrivateFile(path)).toBe(false);

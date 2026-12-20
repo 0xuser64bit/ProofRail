@@ -68,25 +68,45 @@ export function matchesIfNoneMatch(header: string | string[] | undefined, etag: 
   return false;
 }
 
-function acceptsEncoding(req: IncomingMessage, encoding: 'br' | 'gzip'): boolean {
-  const header = req.headers['accept-encoding'];
-  if (typeof header !== 'string') {
-    return false;
+function encodingQuality(header: string | undefined, encoding: 'br' | 'gzip'): number {
+  if (header === undefined) {
+    return 0;
   }
-  return header
-    .split(',')
-    .map((part) => part.trim().split(';')[0]?.trim().toLowerCase())
-    .includes(encoding);
+  let exact: number | null = null;
+  let wildcard: number | null = null;
+  for (const part of header.split(',')) {
+    const segments = part.split(';');
+    const name = segments[0]?.trim().toLowerCase();
+    if (name === undefined || name.length === 0) {
+      continue;
+    }
+    let quality = 1;
+    for (const parameter of segments.slice(1)) {
+      const [key, rawValue] = parameter.split('=');
+      if (key?.trim().toLowerCase() !== 'q') {
+        continue;
+      }
+      const parsed = Number.parseFloat(rawValue?.trim() ?? '');
+      if (Number.isFinite(parsed)) {
+        quality = Math.min(1, Math.max(0, parsed));
+      }
+    }
+    if (name === encoding) {
+      exact = quality;
+    } else if (name === '*') {
+      wildcard = quality;
+    }
+  }
+  return exact ?? wildcard ?? 0;
 }
 
-function selectEncoding(req: IncomingMessage): 'br' | 'gzip' | null {
-  if (acceptsEncoding(req, 'br')) {
-    return 'br';
+export function selectEncoding(acceptEncoding: string | undefined): 'br' | 'gzip' | null {
+  const brotli = encodingQuality(acceptEncoding, 'br');
+  const gzip = encodingQuality(acceptEncoding, 'gzip');
+  if (brotli <= 0 && gzip <= 0) {
+    return null;
   }
-  if (acceptsEncoding(req, 'gzip')) {
-    return 'gzip';
-  }
-  return null;
+  return brotli >= gzip ? 'br' : 'gzip';
 }
 
 function sendBody(
@@ -112,7 +132,10 @@ function sendBody(
   }
   let payload = body;
   if (options.compress === true && body.length >= COMPRESSION_THRESHOLD) {
-    const encoding = selectEncoding(req);
+    const acceptEncoding = req.headers['accept-encoding'];
+    const encoding = selectEncoding(
+      typeof acceptEncoding === 'string' ? acceptEncoding : undefined,
+    );
     if (encoding === 'br') {
       payload = brotliCompressSync(body);
       headers['Content-Encoding'] = 'br';
@@ -140,20 +163,27 @@ export function sendJson(
   options: { readonly cacheable?: boolean } = {},
 ): void {
   const body = Buffer.from(JSON.stringify(payload), 'utf8');
-  const etag = computeEtag(body);
   const cacheControl = options.cacheable === true ? 'no-cache' : 'no-store';
-  if (options.cacheable === true && matchesIfNoneMatch(req.headers['if-none-match'], etag)) {
-    res.writeHead(304, {
-      ETag: etag,
-      'Cache-Control': cacheControl,
-      Vary: 'Accept-Encoding',
+  if (options.cacheable === true) {
+    const etag = computeEtag(body);
+    if (matchesIfNoneMatch(req.headers['if-none-match'], etag)) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+        Vary: 'Accept-Encoding',
+      });
+      res.end();
+      return;
+    }
+    sendBody(req, res, status, body, JSON_CONTENT_TYPE, {
+      cacheControl,
+      etag,
+      compress: true,
     });
-    res.end();
     return;
   }
   sendBody(req, res, status, body, JSON_CONTENT_TYPE, {
     cacheControl,
-    ...(options.cacheable === true ? { etag } : {}),
     compress: true,
   });
 }
@@ -225,6 +255,16 @@ export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 }
 
 export function assertSameOrigin(req: IncomingMessage): void {
+  const fetchSite: unknown = req.headers['sec-fetch-site'];
+  let fetchSiteValue: string | undefined;
+  if (typeof fetchSite === 'string') {
+    fetchSiteValue = fetchSite;
+  } else if (Array.isArray(fetchSite) && typeof fetchSite[0] === 'string') {
+    fetchSiteValue = fetchSite[0];
+  }
+  if (fetchSiteValue?.trim().toLowerCase() === 'cross-site') {
+    throw new HttpError(403, 'CROSS_ORIGIN_FORBIDDEN', 'Cross-origin requests are not allowed');
+  }
   const origin = req.headers.origin;
   if (origin === undefined) {
     return;
@@ -235,11 +275,11 @@ export function assertSameOrigin(req: IncomingMessage): void {
   }
   let originHost: string;
   try {
-    originHost = new URL(origin).host;
+    originHost = new URL(origin).host.toLowerCase();
   } catch {
     throw new HttpError(403, 'CROSS_ORIGIN_FORBIDDEN', 'Cross-origin requests are not allowed');
   }
-  if (originHost !== host) {
+  if (originHost !== host.toLowerCase()) {
     throw new HttpError(403, 'CROSS_ORIGIN_FORBIDDEN', 'Cross-origin requests are not allowed');
   }
 }

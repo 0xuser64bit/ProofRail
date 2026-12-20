@@ -113,7 +113,7 @@ const PRIVATE_BASENAMES = new Set([
   '.netrc',
   '.pypirc',
   '.git-credentials',
-  'CLAUDE.local.md',
+  'claude.local.md',
 ]);
 
 /**
@@ -163,8 +163,4 @@ export function isSafeRelativePath(relativePath: string): boolean {
   }
   const segments = relativePath.split('/');
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
-}
-
-export function normalizeRelativePath(relativePath: string): string {
-  return posix.normalize(relativePath.replaceAll('\\', '/')).replace(/^\.\//, '');
 }

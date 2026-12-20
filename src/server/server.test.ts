@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { captureGitManifest } from '../domain/manifest.ts';
@@ -261,6 +262,12 @@ describe('Proofrail HTTP API', () => {
     expect(script.headers.get('vary')).toBe('Accept-Encoding');
     expect(await script.text()).toContain('ui-payload-');
 
+    const refusedBrotli = await fetch(`${harness.address.url}/assets/app.js`, {
+      headers: { 'accept-encoding': 'br;q=0, gzip' },
+    });
+    expect(refusedBrotli.headers.get('content-encoding')).toBe('gzip');
+    await refusedBrotli.arrayBuffer();
+
     const head = await fetch(`${harness.address.url}/assets/styles.css`, {
       method: 'HEAD',
       headers: { 'accept-encoding': 'identity' },
@@ -348,6 +355,40 @@ describe('Proofrail HTTP API', () => {
     );
     expect(crossOrigin.status).toBe(403);
     expect(errorCodeOf(crossOrigin.body)).toBe('CROSS_ORIGIN_FORBIDDEN');
+
+    const crossSite = await jsonRequest(
+      `${harness.address.url}/api/repos`,
+      'POST',
+      { path: root },
+      { 'sec-fetch-site': 'cross-site' },
+    );
+    expect(crossSite.status).toBe(403);
+    expect(errorCodeOf(crossSite.body)).toBe('CROSS_ORIGIN_FORBIDDEN');
+
+    const untrustedHost = await new Promise<{ status: number; body: string }>(
+      (resolveRequest, rejectRequest) => {
+        const request = httpRequest(
+          `${harness.address.url}/api/health`,
+          { headers: { host: 'evil.example' } },
+          (response) => {
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk: string) => {
+              body += chunk;
+            });
+            response.on('end', () => {
+              resolveRequest({ status: response.statusCode ?? 0, body });
+            });
+          },
+        );
+        request.on('error', rejectRequest);
+        request.end();
+      },
+    );
+    expect(untrustedHost.status).toBe(403);
+    expect(errorCodeOf(JSON.parse(untrustedHost.body) as Record<string, unknown>)).toBe(
+      'UNTRUSTED_HOST',
+    );
 
     const sameOrigin = await jsonRequest(
       `${harness.address.url}/api/repos`,

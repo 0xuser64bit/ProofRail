@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { computeEtag, matchesIfNoneMatch } from './http.ts';
+import { computeEtag, matchesIfNoneMatch, selectEncoding } from './http.ts';
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
@@ -62,16 +62,6 @@ export function loadStaticAssets(uiDir: string): StaticAssets {
   return { byPath };
 }
 
-function acceptsEncoding(header: string | undefined, encoding: 'br' | 'gzip'): boolean {
-  if (header === undefined) {
-    return false;
-  }
-  return header
-    .split(',')
-    .map((part) => part.trim().split(';')[0]?.trim().toLowerCase())
-    .includes(encoding);
-}
-
 /** Serve a known static asset, returning false when the path is not part of the UI. */
 export function serveStaticAsset(
   req: IncomingMessage,
@@ -107,11 +97,11 @@ export function serveStaticAsset(
   }
   let body = asset.raw;
   const acceptEncoding = req.headers['accept-encoding'];
-  const encodingHeader = typeof acceptEncoding === 'string' ? acceptEncoding : undefined;
-  if (acceptsEncoding(encodingHeader, 'br')) {
+  const encoding = selectEncoding(typeof acceptEncoding === 'string' ? acceptEncoding : undefined);
+  if (encoding === 'br') {
     body = asset.brotli;
     headers['Content-Encoding'] = 'br';
-  } else if (acceptsEncoding(encodingHeader, 'gzip')) {
+  } else if (encoding === 'gzip') {
     body = asset.gzip;
     headers['Content-Encoding'] = 'gzip';
   }

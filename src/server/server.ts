@@ -103,6 +103,50 @@ function formatAddress(host: string, port: number): ServerAddress {
   return { host, port, url: `http://${displayHost}:${String(port)}` };
 }
 
+function normalizeHostname(hostname: string): string {
+  return hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = normalizeHostname(hostname);
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '0:0:0:0:0:0:0:1'
+  );
+}
+
+/**
+ * Reject DNS-rebinding style requests when bound to loopback: browsers must
+ * address the dashboard with a loopback hostname and the actual listening port.
+ */
+function assertTrustedHost(req: IncomingMessage, address: ServerAddress | null): void {
+  if (address === null || !isLoopbackHostname(address.host)) {
+    return;
+  }
+  const hostHeader = req.headers.host;
+  if (typeof hostHeader !== 'string' || hostHeader.length === 0) {
+    throw new HttpError(403, 'UNTRUSTED_HOST', 'Request host is not allowed');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${hostHeader}`);
+  } catch {
+    throw new HttpError(403, 'UNTRUSTED_HOST', 'Request host is not allowed');
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new HttpError(403, 'UNTRUSTED_HOST', 'Request host is not allowed');
+  }
+  if (!isLoopbackHostname(parsed.hostname)) {
+    throw new HttpError(403, 'UNTRUSTED_HOST', 'Request host is not allowed');
+  }
+  const requestPort = parsed.port.length > 0 ? parsed.port : '80';
+  if (requestPort !== String(address.port)) {
+    throw new HttpError(403, 'UNTRUSTED_HOST', 'Request host is not allowed');
+  }
+}
+
 export function createProofrailServer(options: ProofrailServerOptions): ProofrailServer {
   const { store, processor, logger, artifactsDir, sandbox } = options;
   const startedAt = options.startedAt ?? Date.now();
@@ -175,7 +219,13 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
     }
   }
 
-  const unsubscribeStore = store.onEvent(() => {
+  const unsubscribeStore = store.onEvent((event) => {
+    if (sseClients.size === 0) {
+      if (event.id > lastFlushedEventId) {
+        lastFlushedEventId = event.id;
+      }
+      return;
+    }
     flushEvents();
   });
   // Events written by another process sharing this store are picked up by polling.
@@ -226,19 +276,6 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
     res.write(': connected\n\n');
     sseClients.set(res, lastEventId);
 
-    for (const event of store.listEventsAfter(lastEventId, 1000)) {
-      if (!deliverEvent(res, event)) {
-        sseClients.delete(res);
-        try {
-          res.end();
-        } catch {
-          // Client already disconnected.
-        }
-        return;
-      }
-    }
-    flushEvents();
-
     let cleaned = false;
     const cleanup = (): void => {
       if (cleaned) {
@@ -250,6 +287,30 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
     req.on('close', cleanup);
     res.on('close', cleanup);
     res.on('error', cleanup);
+
+    let cursor = lastEventId;
+    for (let batch = 0; batch < 20; batch += 1) {
+      const events = store.listEventsAfter(cursor, 500);
+      if (events.length === 0) {
+        break;
+      }
+      for (const event of events) {
+        cursor = Math.max(cursor, event.id);
+        if (!deliverEvent(res, event)) {
+          cleanup();
+          try {
+            res.end();
+          } catch {
+            // Client already disconnected.
+          }
+          return;
+        }
+      }
+      if (events.length < 500) {
+        break;
+      }
+    }
+    flushEvents();
   }
 
   async function repositoryResponse(
@@ -730,6 +791,7 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
     }
 
     try {
+      assertTrustedHost(req, listeningAddress);
       if (pathname === '/api/events' && (req.method === 'GET' || req.method === 'HEAD')) {
         if (req.method === 'HEAD') {
           res.setHeader('Allow', 'GET');
