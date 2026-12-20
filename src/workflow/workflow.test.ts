@@ -736,6 +736,40 @@ describe('idempotent draft bundle promotion', () => {
     expect(fixture.store.getRunSummary(run.id)?.promotedAt).not.toBeNull();
   });
 
+  it('fails closed when the working tree drifts from the verified candidate digest', async () => {
+    const run = await runToApproval();
+    const sourcePath = join(fixture.repo.root, 'src', 'math.ts');
+    const verifiedSource = await fs.readFile(sourcePath, 'utf8');
+    await fs.writeFile(sourcePath, `${verifiedSource}// changed after verification\n`, 'utf8');
+
+    const drifted = await promoteRun({
+      store: fixture.store,
+      runId: run.id,
+      artifactsDir: fixture.artifactsDir,
+    });
+    expect(drifted).toMatchObject({ ok: false, code: 'PROMOTION_FAILED' });
+    if (!drifted.ok) {
+      expect(drifted.message).toContain('changed since verification');
+    }
+    expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
+    expect(fixture.store.getRun(run.id)?.artifacts).toEqual([]);
+    expect(fixture.store.listOutbox()[0]).toMatchObject({
+      status: 'failed',
+      lastError: expect.stringContaining('changed since verification'),
+    });
+
+    await fs.writeFile(sourcePath, verifiedSource, 'utf8');
+    const promoted = await promoteRun({
+      store: fixture.store,
+      runId: run.id,
+      artifactsDir: fixture.artifactsDir,
+    });
+    expect(promoted.ok).toBe(true);
+    if (promoted.ok) {
+      expect(promoted.alreadyPromoted).toBe(false);
+    }
+  });
+
   it('resumes a pending outbox effect without duplicating artifacts', async () => {
     const run = await runToApproval();
     const begun = fixture.store.beginPromotion(run.id);

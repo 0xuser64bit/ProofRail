@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { APP_VERSION } from '../app-info.ts';
 import { isLocalPrivateFile, isSafeRelativePath } from '../domain/files.ts';
 import { listUntrackedPaths, runGit } from '../domain/git.ts';
+import { listWorkingTreeCandidatePaths, scanWorkspaceManifest } from '../domain/manifest.ts';
 import type {
   ArtifactKind,
   ProofrailStore,
@@ -82,6 +83,21 @@ function truncateUtf8(content: string, maxBytes: number): { text: string; trunca
     )} bytes]\n`,
     truncated: true,
   };
+}
+
+async function workingTreeDrift(run: RunDetail): Promise<string | null> {
+  if (run.candidateKind !== 'working-tree') {
+    return null;
+  }
+  if (run.candidateDigest === null) {
+    return 'Candidate digest is missing; re-run verification before promotion';
+  }
+  const paths = await listWorkingTreeCandidatePaths(run.repoPath);
+  const current = await scanWorkspaceManifest(run.repoPath, paths);
+  if (current.digest !== run.candidateDigest) {
+    return 'Working tree changed since verification; re-run verification before promotion';
+  }
+  return null;
 }
 
 async function buildCandidatePatch(run: RunDetail): Promise<PatchResult> {
@@ -552,7 +568,17 @@ export async function promoteRun(options: {
       store.failPromotion(outbox.id, 'Run not found', Date.now(), owner);
       return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
     }
+    const driftBefore = await workingTreeDrift(run);
+    if (driftBefore !== null) {
+      store.failPromotion(outbox.id, driftBefore, Date.now(), owner);
+      return { ok: false, code: 'PROMOTION_FAILED', message: driftBefore };
+    }
     const built = await buildAndWriteArtifacts(run, artifactsDir);
+    const driftAfter = await workingTreeDrift(run);
+    if (driftAfter !== null) {
+      store.failPromotion(outbox.id, driftAfter, Date.now(), owner);
+      return { ok: false, code: 'PROMOTION_FAILED', message: driftAfter };
+    }
     const artifactInputs: PromotionArtifactInput[] = built.map((artifact) => ({
       kind: artifact.kind,
       filename: artifact.filename,
