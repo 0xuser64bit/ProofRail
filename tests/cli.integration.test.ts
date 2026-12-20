@@ -375,7 +375,9 @@ describe('proofrail CLI', () => {
       const healthResponse = await fetch(`${url}/api/health`);
       expect(healthResponse.status).toBe(200);
       const health = (await healthResponse.json()) as Record<string, unknown>;
-      expect(health['status']).toBe('ok');
+      const sandboxReady = detectSandbox().backend !== 'none';
+      expect(health['status']).toBe(sandboxReady ? 'ok' : 'degraded');
+      expect(health['verificationReady']).toBe(sandboxReady);
       const indexResponse = await fetch(`${url}/`);
       expect(indexResponse.status).toBe(200);
       expect(indexResponse.headers.get('content-security-policy')).toContain("default-src 'self'");

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 
@@ -55,41 +56,70 @@ function findInPath(name: string): string | null {
   return null;
 }
 
+function canRunBubblewrap(binaryPath: string): boolean {
+  const probe = spawnSync(
+    binaryPath,
+    ['--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', '/bin/true'],
+    { timeout: 3000, stdio: 'ignore' },
+  );
+  return probe.status === 0 && probe.error === undefined;
+}
+
+let cachedAvailability: SandboxAvailability | undefined;
+
 /** Detect the strongest confinement backend available on this host. No best-effort fallback exists. */
 export function detectSandbox(): SandboxAvailability {
+  if (cachedAvailability !== undefined) {
+    return cachedAvailability;
+  }
+  let availability: SandboxAvailability;
   if (process.platform === 'darwin') {
     const binaryPath = '/usr/bin/sandbox-exec';
     if (existsSync(binaryPath) && isExecutable(binaryPath)) {
-      return {
+      availability = {
         backend: 'sandbox-exec',
         binaryPath,
         detail:
-          'macOS sandbox-exec with network denial, write confinement, and home-directory read denial',
+          'macOS sandbox-exec with network denial, write confinement, and home-directory/temp read denial',
+      };
+    } else {
+      availability = {
+        backend: 'none',
+        binaryPath: null,
+        detail: 'sandbox-exec is not available on this macOS host',
       };
     }
-    return {
-      backend: 'none',
-      binaryPath: null,
-      detail: 'sandbox-exec is not available on this macOS host',
-    };
-  }
-  if (process.platform === 'linux') {
+  } else if (process.platform === 'linux') {
     const binaryPath = findInPath('bwrap');
-    if (binaryPath !== null) {
-      return {
+    if (binaryPath === null) {
+      availability = {
+        backend: 'none',
+        binaryPath: null,
+        detail: 'bubblewrap (bwrap) is not installed',
+      };
+    } else if (!canRunBubblewrap(binaryPath)) {
+      availability = {
+        backend: 'none',
+        binaryPath: null,
+        detail: 'bubblewrap is installed but cannot create required namespaces on this host',
+      };
+    } else {
+      availability = {
         backend: 'bwrap',
         binaryPath,
         detail:
           'bubblewrap user namespace with read-only root, private network namespace, and workspace bind',
       };
     }
-    return { backend: 'none', binaryPath: null, detail: 'bubblewrap (bwrap) is not installed' };
+  } else {
+    availability = {
+      backend: 'none',
+      binaryPath: null,
+      detail: `unsupported platform ${process.platform}`,
+    };
   }
-  return {
-    backend: 'none',
-    binaryPath: null,
-    detail: `unsupported platform ${process.platform}`,
-  };
+  cachedAvailability = availability;
+  return availability;
 }
 
 function quoteSandboxString(value: string): string {
