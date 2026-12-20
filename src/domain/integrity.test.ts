@@ -221,7 +221,12 @@ describe('analyzeIntegrity', () => {
 
     const conditional = analyze(
       [plainFile('src/app.ts', 'source')],
-      [testFile('tests/conditional.test.ts', "it.skipIf(true)('later', () => { expect(1).toBe(1); });")],
+      [
+        testFile(
+          'tests/conditional.test.ts',
+          "it.skipIf(true)('later', () => { expect(1).toBe(1); });",
+        ),
+      ],
     );
     expect(ruleIds(conditional)).toContain('TEST_SKIP_DIRECTIVE_ADDED');
   });

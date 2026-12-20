@@ -436,12 +436,7 @@ describe('store runs, leases, and evidence', () => {
       }
       expect(store.requestCancel(run.id).outcome).toBe('requested');
       expect(
-        store.releaseRun(
-          run.id,
-          'worker-a',
-          claimed.token,
-          Date.parse('2026-12-20T05:00:00.000Z'),
-        ),
+        store.releaseRun(run.id, 'worker-a', claimed.token, Date.parse('2026-12-20T05:00:00.000Z')),
       ).toBe(true);
       expect(store.getRunSummary(run.id)).toMatchObject({
         status: 'cancelled',
