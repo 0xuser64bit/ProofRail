@@ -474,6 +474,29 @@ test('requires a note for integrity findings and supports rejection and retry', 
     timeout: 8000,
   });
   await expect(page.locator('.side-card', { hasText: 'Run record' })).toContainText('retry of');
+
+  // Findings can be rejected without a note; only approval requires rationale.
+  repo.write(
+    'tests/calc.test.ts',
+    [
+      "import { expect, it } from 'vitest';",
+      "it.skip('adds numbers', () => {",
+      '  expect(1 + 1).toBe(2);',
+      '});',
+      '',
+    ].join('\n'),
+  );
+  const findingsDialog = await openRunDialog(page, repoName);
+  await findingsDialog.getByLabel('Verification command').fill('node verify.mjs');
+  await findingsDialog.getByRole('button', { name: /Start verification/ }).click();
+  await page.waitForURL(/#\/runs\/run_/);
+  await expect(page.locator('.banner').first()).toContainText(
+    'integrity findings need a human decision',
+  );
+  await page.locator('#reviewer-name').fill('Grace Hopper');
+  await page.getByRole('button', { name: 'Reject', exact: true }).click();
+  await expect(page.locator('.banner').first()).toContainText('Rejected by Grace Hopper');
+  await expect(page.locator('.form-error')).toHaveCount(0);
 });
 
 test('handles failed, timed-out, and cancelled runs plus run filters', async ({
