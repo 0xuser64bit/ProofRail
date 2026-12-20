@@ -1,3 +1,3 @@
 import { runCli } from './cli.ts';
 
-process.exitCode = runCli();
+process.exitCode = await runCli();

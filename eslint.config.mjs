@@ -56,5 +56,32 @@ export default defineConfig([
       'no-console': 'error',
     },
   },
+  {
+    files: ['src/ui/**/*.js'],
+    languageOptions: {
+      globals: globals.browser,
+      sourceType: 'module',
+    },
+    rules: {
+      eqeqeq: ['error', 'always'],
+      'no-console': 'error',
+    },
+  },
+  {
+    files: ['tests/e2e/**/*.ts', 'playwright.config.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: './tsconfig.e2e.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+  {
+    files: ['src/ui/theme.js'],
+    languageOptions: {
+      sourceType: 'script',
+    },
+  },
   prettier,
 ]);

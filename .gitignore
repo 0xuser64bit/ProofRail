@@ -20,3 +20,10 @@ CLAUDE.local.md
 *.log
 logs/
 .DS_Store
+
+# Proofrail local store and test artifacts
+.proofrail/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

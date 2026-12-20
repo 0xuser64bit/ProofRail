@@ -3,3 +3,7 @@ dist/
 coverage/
 .vitest/
 pnpm-lock.yaml
+test-results/
+playwright-report/
+.proofrail/
+playwright/.cache/

@@ -6,7 +6,7 @@ type LogRecord = Record<string, unknown>;
 
 const baseSettings: LoggerSettings = {
   service: 'proofrail',
-  version: '0.1.0',
+  version: '0.2.0',
   environment: 'test',
   level: 'info',
 };
@@ -57,7 +57,7 @@ describe('createLogger', () => {
     expect(record['msg']).toBe('hello');
     expect(record['event']).toBe('test.event');
     expect(record['service']).toBe('proofrail');
-    expect(record['version']).toBe('0.1.0');
+    expect(record['version']).toBe('0.2.0');
     expect(record['environment']).toBe('test');
     expect(typeof record['time']).toBe('string');
     expect(Number.isNaN(Date.parse(String(record['time'])))).toBe(false);

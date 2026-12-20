@@ -1,8 +1,8 @@
 {
   "name": "proofrail",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Foundation for Proofrail, an autonomous CI repair and test-integrity system.",
+  "description": "Proofrail — local test-integrity ledger with sandboxed verification and human-reviewed draft handoffs.",
   "license": "UNLICENSED",
   "type": "module",
   "packageManager": "pnpm@12.29.0",
@@ -12,21 +12,25 @@
   "scripts": {
     "dev": "node src/main.ts",
     "start": "node --enable-source-maps dist/main.js",
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/copy-ui.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "test:e2e": "playwright test",
+    "smoke:build": "node scripts/smoke-build.mjs",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke:build"
   },
   "dependencies": {
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
