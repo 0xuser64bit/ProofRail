@@ -32,6 +32,40 @@ describe('sandbox configuration', () => {
     expect(profile).toContain('(subpath "/tmp/run\\"one")');
   });
 
+  it('builds a bubblewrap invocation with namespaces, minimal binds, and cleared env', () => {
+    const invocation = buildSandboxInvocation({
+      backend: { backend: 'bwrap', binaryPath: '/usr/bin/bwrap', detail: 'test bwrap' },
+      command: 'node test.js',
+      workspaceDir: '/tmp/run/workspace',
+      tmpDir: '/tmp/run/tmp',
+      baseDir: '/tmp/run',
+    });
+
+    expect(invocation.file).toBe('/usr/bin/bwrap');
+    expect(invocation.env).toEqual({});
+    expect(invocation.args).toEqual(
+      expect.arrayContaining([
+        '--unshare-all',
+        '--die-with-parent',
+        '--new-session',
+        '--tmpfs',
+        '/',
+        '--bind',
+        '/tmp/run',
+        '/tmp/run',
+        '--chdir',
+        '/tmp/run/workspace',
+        '--clearenv',
+      ]),
+    );
+    expect(invocation.args).toContain('--ro-bind');
+    expect(invocation.args).toContain('--proc');
+    expect(invocation.args.slice(-3)).toEqual(['/bin/sh', '-c', 'node test.js']);
+    const homeIndex = invocation.args.indexOf('HOME');
+    expect(homeIndex).toBeGreaterThan(-1);
+    expect(invocation.args[homeIndex + 1]).toBe('/tmp/run/tmp');
+  });
+
   it('builds a sanitized environment without inheriting host variables', () => {
     process.env['PROOFRAIL_TEST_SECRET_CANARY'] = 'must-not-leak';
     try {
