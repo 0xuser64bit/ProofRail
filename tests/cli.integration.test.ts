@@ -23,6 +23,36 @@ function run(
   });
 }
 
+async function runAsync(
+  args: readonly string[],
+  env: Record<string, string | undefined> = {},
+  timeoutMs = 30_000,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, ['src/main.ts', ...args], {
+    cwd: projectRoot,
+    env: { ...baseEnv, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString('utf8');
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8');
+  });
+  const timer = setTimeout(() => {
+    child.kill('SIGKILL');
+  }, timeoutMs);
+  const status = await new Promise<number | null>((resolveExit) => {
+    child.once('exit', (code) => {
+      resolveExit(code);
+    });
+  });
+  clearTimeout(timer);
+  return { status, stdout, stderr };
+}
+
 function runJson(args: readonly string[]): {
   status: number | null;
   body: Record<string, unknown>;
@@ -135,7 +165,7 @@ describe('proofrail CLI', () => {
       const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
       expect(parsed).toMatchObject({
         version: '0.2.0',
-        store: { ok: true, schemaVersion: 1, repositories: 0 },
+        store: { ok: true, schemaVersion: 2, repositories: 0 },
         sandbox: { backend: detectSandbox().backend },
       });
       expect(parsed['git']).toMatch(/^git version /);
@@ -341,6 +371,56 @@ describe('proofrail CLI', () => {
       }
       expect(result.stderr).toContain('Captured initial trusted baseline');
     } finally {
+      repo.cleanup();
+      await fs.rm(storeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps CLI verify runs owned by their live process when serve shares the store', async () => {
+    const repo = createTestGitRepo();
+    const storeDir = createTestDir('proofrail-cli-shared-store-');
+    const port = await freePort();
+    const server = spawn(
+      process.execPath,
+      ['src/main.ts', 'serve', '--store', storeDir, '--port', String(port)],
+      {
+        cwd: projectRoot,
+        env: { PATH: process.env['PATH'] ?? '', PROOFRAIL_LOG_LEVEL: 'info' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let serverLog = '';
+    server.stdout.on('data', (chunk: Buffer) => {
+      serverLog += chunk.toString('utf8');
+    });
+    try {
+      repo.write('tests/a.test.ts', "it('ok', () => { expect(1).toBe(1); });\n");
+      repo.write('verify.mjs', "console.log('ok');\n");
+      repo.commit('initial');
+      await waitForCheck(() => serverLog.includes('server.listening'), 8000);
+      const result = await runAsync([
+        'verify',
+        '--repo',
+        repo.root,
+        '--command',
+        'node -e "setTimeout(()=>{}, 2500)"',
+        '--store',
+        storeDir,
+        '--json',
+      ]);
+      const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(parsed['attempt']).toBe(1);
+      expect(parsed['status']).toBe(detectSandbox().backend === 'none' ? 'failed' : 'passed');
+      expect(serverLog).not.toContain('processor.recovered');
+    } finally {
+      if (server.exitCode === null) {
+        await new Promise<void>((resolveExit) => {
+          server.once('exit', () => {
+            resolveExit();
+          });
+          server.kill('SIGTERM');
+        });
+      }
       repo.cleanup();
       await fs.rm(storeDir, { recursive: true, force: true });
     }

@@ -763,7 +763,6 @@ async function verifyCommand(
   const processor = createProcessor({
     store,
     logger,
-    ownerId: 'cli-verify',
     concurrency: 1,
     pollIntervalMs: 50,
   });
@@ -847,7 +846,7 @@ async function verifyCommand(
     });
     activeRunId = run.id;
     processor.wake();
-    const finished = await processor.awaitRunTerminal(run.id);
+    const finished = await processor.awaitRunTerminal(run.id, (timeoutSeconds + 60) * 1000);
     const detail = store.getRun(run.id);
     if (detail === null) {
       throw new UsageError('Run disappeared before completion', 'verify');
@@ -1025,6 +1024,9 @@ function reviewCommand(args: readonly string[], config: AppConfig): number {
   const note = (flagString(flags, 'note') ?? '').trim();
   if (note.length > 2000) {
     throw new UsageError('Review note is too long', 'review');
+  }
+  if (note.includes('\0')) {
+    throw new UsageError('Review note contains invalid characters', 'review');
   }
   const json = flagBoolean(flags, 'json');
   const opened = openStore(resolveStoreDir(flags, config));
