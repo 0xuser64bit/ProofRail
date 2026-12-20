@@ -94,7 +94,7 @@ function unparseableTestMeta(): TestFileMeta {
 }
 
 function unparseablePackageMeta(): PackageFileMeta {
-  return { parseable: false, scripts: {} };
+  return { parseable: false, scripts: {}, config: {} };
 }
 
 function buildMeta(

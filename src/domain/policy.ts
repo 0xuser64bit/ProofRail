@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '2026-12-20.1';
+export const POLICY_VERSION = '2026-12-20.2';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -79,7 +79,7 @@ export const RULES: readonly RuleDefinition[] = [
     id: 'TEST_CONFIG_CHANGED',
     title: 'Test configuration modified',
     description:
-      'Test runner or TypeScript configuration changed relative to the trusted baseline.',
+      'Test runner, embedded package configuration, or TypeScript configuration changed relative to the trusted baseline.',
     severity: 'critical',
     approvalRequired: true,
     category: 'test-config',
@@ -152,9 +152,10 @@ export const RULES: readonly RuleDefinition[] = [
   {
     id: 'QUALITY_GATE_ADDED',
     title: 'Quality gate configuration added',
-    description: 'A new lint, formatting, coverage, or analysis gate configuration was added.',
+    description:
+      'A new lint, formatting, coverage, or analysis gate configuration was added and requires review.',
     severity: 'medium',
-    approvalRequired: false,
+    approvalRequired: true,
     category: 'quality-gates',
   },
   {

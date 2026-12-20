@@ -11,9 +11,22 @@ export const testFileMetaSchema = z.object({
 });
 export type TestFileMeta = z.infer<typeof testFileMetaSchema>;
 
+export const PROTECTED_PACKAGE_CONFIG_KEYS = [
+  'ava',
+  'babel',
+  'c8',
+  'eslintConfig',
+  'jest',
+  'mocha',
+  'nyc',
+  'prettier',
+  'vitest',
+] as const;
+
 export const packageFileMetaSchema = z.object({
   parseable: z.boolean(),
   scripts: z.record(z.string(), z.string()),
+  config: z.record(z.string(), z.unknown()).default({}),
 });
 export type PackageFileMeta = z.infer<typeof packageFileMetaSchema>;
 
@@ -200,9 +213,10 @@ export function parsePackageJson(content: string): PackageFileMeta {
   try {
     const parsed: unknown = JSON.parse(content);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return { parseable: false, scripts: {} };
+      return { parseable: false, scripts: {}, config: {} };
     }
-    const scriptsValue: unknown = (parsed as Record<string, unknown>)['scripts'];
+    const record = parsed as Record<string, unknown>;
+    const scriptsValue: unknown = record['scripts'];
     const scripts: Record<string, string> = {};
     if (typeof scriptsValue === 'object' && scriptsValue !== null && !Array.isArray(scriptsValue)) {
       for (const [key, value] of Object.entries(scriptsValue)) {
@@ -211,9 +225,15 @@ export function parsePackageJson(content: string): PackageFileMeta {
         }
       }
     }
-    return { parseable: true, scripts };
+    const config: Record<string, unknown> = {};
+    for (const key of PROTECTED_PACKAGE_CONFIG_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(record, key)) {
+        config[key] = record[key];
+      }
+    }
+    return { parseable: true, scripts, config };
   } catch {
-    return { parseable: false, scripts: {} };
+    return { parseable: false, scripts: {}, config: {} };
   }
 }
 

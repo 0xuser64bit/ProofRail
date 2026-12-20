@@ -40,7 +40,7 @@ function manifestWith(files: readonly Partial<ManifestFile>[]): ReturnType<typeo
               },
             }
           : path === 'package.json'
-            ? { type: 'package' as const, value: { parseable: true, scripts: {} } }
+            ? { type: 'package' as const, value: { parseable: true, scripts: {}, config: {} } }
             : null;
       return {
         path,

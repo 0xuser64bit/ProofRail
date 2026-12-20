@@ -225,6 +225,13 @@ function packageScripts(file: ManifestFile): Record<string, string> | undefined 
   return verificationScripts(file.meta.value.scripts);
 }
 
+function packageConfig(file: ManifestFile): Record<string, unknown> | undefined {
+  if (file.meta?.type !== 'package' || !file.meta.value.parseable) {
+    return undefined;
+  }
+  return file.meta.value.config;
+}
+
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
@@ -248,7 +255,9 @@ function analyzeUpdatedManifest(
     const afterScripts = packageScripts(candidate);
     const beforeSerialized = beforeScripts === undefined ? null : stableStringify(beforeScripts);
     const afterSerialized = afterScripts === undefined ? null : stableStringify(afterScripts);
+    let protectedChange = false;
     if (beforeSerialized !== afterSerialized) {
+      protectedChange = true;
       findings.push(
         makeFinding(
           'TEST_SCRIPT_CHANGED',
@@ -260,6 +269,28 @@ function analyzeUpdatedManifest(
           },
         ),
       );
+    }
+    const beforeConfig = packageConfig(baseline);
+    const afterConfig = packageConfig(candidate);
+    if (
+      beforeConfig !== undefined &&
+      afterConfig !== undefined &&
+      stableStringify(beforeConfig) !== stableStringify(afterConfig)
+    ) {
+      protectedChange = true;
+      findings.push(
+        makeFinding(
+          'TEST_CONFIG_CHANGED',
+          candidate.path,
+          'Embedded test, coverage, or quality-gate configuration in package.json changed',
+          {
+            configBefore: beforeConfig,
+            configAfter: afterConfig,
+          },
+        ),
+      );
+    }
+    if (protectedChange) {
       return;
     }
   }

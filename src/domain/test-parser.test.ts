@@ -115,9 +115,31 @@ describe('parsePackageJson', () => {
     expect(parsePackageJson('{"scripts":{"test":"vitest run","count":3}}')).toEqual({
       parseable: true,
       scripts: { test: 'vitest run' },
+      config: {},
     });
-    expect(parsePackageJson('{not json')).toEqual({ parseable: false, scripts: {} });
-    expect(parsePackageJson('[]')).toEqual({ parseable: false, scripts: {} });
+    expect(parsePackageJson('{not json')).toEqual({ parseable: false, scripts: {}, config: {} });
+    expect(parsePackageJson('[]')).toEqual({ parseable: false, scripts: {}, config: {} });
+  });
+
+  it('extracts protected embedded test and quality-gate configuration', () => {
+    expect(
+      parsePackageJson(
+        JSON.stringify({
+          scripts: { test: 'jest' },
+          jest: { testMatch: ['**/*.test.js'] },
+          nyc: { 'check-coverage': true },
+          dependencies: { a: '1' },
+          name: 'fixture',
+        }),
+      ),
+    ).toEqual({
+      parseable: true,
+      scripts: { test: 'jest' },
+      config: {
+        jest: { testMatch: ['**/*.test.js'] },
+        nyc: { 'check-coverage': true },
+      },
+    });
   });
 
   it('selects only verification-relevant scripts in sorted order', () => {

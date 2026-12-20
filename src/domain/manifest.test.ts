@@ -94,7 +94,7 @@ describe('manifest capture and workspace scanning', () => {
       const packageJson = first.files.find((file) => file.path === 'package.json');
       expect(packageJson?.meta).toMatchObject({
         type: 'package',
-        value: { parseable: true, scripts: { test: 'vitest run', start: 'node .' } },
+        value: { parseable: true, scripts: { test: 'vitest run', start: 'node .' }, config: {} },
       });
       expect(serializeFileMeta(testFile?.meta ?? null)).toContain('"type":"test"');
       expect(parseStoredFileMeta(serializeFileMeta(testFile?.meta ?? null))).toEqual(
