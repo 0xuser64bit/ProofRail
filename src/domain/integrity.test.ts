@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzeIntegrity, type IntegrityFinding } from './integrity.ts';
 import type { Manifest, ManifestFile } from './manifest.ts';
 import { buildManifest } from './manifest.ts';
-import type { FileKind } from './files.ts';
+import { classifyFile, type FileKind } from './files.ts';
 import {
   parsePackageJson,
   parseTestFile,
@@ -117,6 +117,43 @@ describe('analyzeIntegrity', () => {
     expect(deletion?.severity).toBe('critical');
     expect(deletion?.approvalRequired).toBe(true);
     expect(deletion?.path).toBe('tests/math.test.ts');
+  });
+
+  it('protects test files discovered by test-directory convention', () => {
+    const path = '__tests__/math.ts';
+    const content = "it('adds', () => { expect(1).toBe(1); });\n";
+    const kind = classifyFile(path);
+    expect(kind).toBe('test');
+    const file: ManifestFile = {
+      path,
+      kind,
+      mode: '100644',
+      size: content.length,
+      sha256: contentHash(content),
+      meta: { type: 'test', value: parseTestFile(content, path) },
+    };
+    const deleted = analyzeIntegrity({
+      baseline: manifest([file]),
+      candidate: manifest([]),
+    });
+    expect(ruleIds(deleted.findings)).toContain('TEST_FILE_DELETED');
+    expect(deleted.approvalRequired).toBe(true);
+
+    const weakened = analyzeIntegrity({
+      baseline: manifest([file]),
+      candidate: manifest([
+        {
+          ...file,
+          sha256: contentHash('weakened'),
+          meta: {
+            type: 'test',
+            value: parseTestFile("it.skip('adds', () => {});", path),
+          },
+        },
+      ]),
+    });
+    expect(ruleIds(weakened.findings)).toContain('TEST_SKIP_DIRECTIVE_ADDED');
+    expect(ruleIds(weakened.findings)).toContain('TEST_FILE_MODIFIED');
   });
 
   it('flags skip, todo, focus, and xit directives added to existing tests', () => {
