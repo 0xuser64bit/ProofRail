@@ -240,34 +240,29 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
       id: string;
       leaseOwner: string | null;
       leaseToken: number;
+      leaseExpiresAt: string | null;
     }[] = [];
     for (const run of store.listRunningRuns()) {
       if (run.leaseOwner === ownerId) {
         continue;
       }
+      const snapshot = {
+        id: run.id,
+        leaseOwner: run.leaseOwner,
+        leaseToken: run.leaseToken,
+        leaseExpiresAt: run.leaseExpiresAt,
+      };
       if (run.leaseOwner === null || run.leaseExpiresAt === null || run.leaseExpiresAt <= nowIso) {
-        deadLeases.push({
-          id: run.id,
-          leaseOwner: run.leaseOwner,
-          leaseToken: run.leaseToken,
-        });
+        deadLeases.push(snapshot);
         continue;
       }
       const pid = parseOwnerPid(run.leaseOwner);
       if (pid === null) {
-        deadLeases.push({
-          id: run.id,
-          leaseOwner: run.leaseOwner,
-          leaseToken: run.leaseToken,
-        });
+        deadLeases.push(snapshot);
         continue;
       }
       if (pid !== process.pid && !isProcessAlive(pid)) {
-        deadLeases.push({
-          id: run.id,
-          leaseOwner: run.leaseOwner,
-          leaseToken: run.leaseToken,
-        });
+        deadLeases.push(snapshot);
       }
     }
     return deadLeases.length === 0 ? [] : store.recoverRuns({ leases: deadLeases, nowMs });

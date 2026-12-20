@@ -714,6 +714,7 @@ export interface ProofrailStore {
       readonly id: string;
       readonly leaseOwner: string | null;
       readonly leaseToken: number;
+      readonly leaseExpiresAt: string | null;
     }[];
   }): string[];
   releaseRun(runId: string, owner: string, token: number, nowMs?: number): boolean;
@@ -1306,9 +1307,10 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
             }
             if (
               optionalString(row, 'lease_owner') !== expected.leaseOwner ||
-              requireNumber(row, 'lease_token') !== expected.leaseToken
+              requireNumber(row, 'lease_token') !== expected.leaseToken ||
+              optionalString(row, 'lease_expires_at') !== expected.leaseExpiresAt
             ) {
-              // Another worker reclaimed or advanced this run after our snapshot.
+              // Another worker reclaimed, renewed, or advanced this run after our snapshot.
               continue;
             }
           }

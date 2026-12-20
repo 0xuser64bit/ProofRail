@@ -452,6 +452,28 @@ describe('store runs, leases, and evidence', () => {
     }
   });
 
+  it('does not recover a run whose same-owner lease was renewed after a stale snapshot', () => {
+    const { db, store } = open();
+    try {
+      const { repoId, baselineId } = seed(store);
+      const run = createRun(store, repoId, baselineId);
+      const baseTime = Date.parse('2026-12-20T00:00:00.000Z');
+      const claim = store.claimNextRun('worker-a', 1000, baseTime);
+      if (claim === null) {
+        throw new Error('Expected claim');
+      }
+      const staleSnapshot = store.listRunningRuns();
+      expect(staleSnapshot[0]?.leaseExpiresAt).toBe(new Date(baseTime + 1000).toISOString());
+      const renewed = new Date(baseTime + 60_000).toISOString();
+      expect(store.renewLease(run.id, 'worker-a', claim.token, renewed)).toBe(true);
+      expect(store.recoverRuns({ leases: staleSnapshot, nowMs: baseTime + 2000 })).toEqual([]);
+      expect(store.getRunSummary(run.id)?.status).toBe('running');
+      expect(store.listRunningRuns()[0]?.leaseExpiresAt).toBe(renewed);
+    } finally {
+      db.close();
+    }
+  });
+
   it('honors cancellation when a running run is released for graceful shutdown', () => {
     const { db, store } = open();
     try {
