@@ -178,6 +178,7 @@ export async function apiText(path, options = {}) {
 }
 
 const responseCache = new Map();
+const MAX_RESPONSE_CACHE_ENTRIES = 100;
 
 export function invalidateApiCache(prefix = '') {
   if (prefix.length === 0) {
@@ -198,14 +199,30 @@ export async function apiCached(path, options = {}) {
   }
   const cacheMs = options.cacheMs ?? 5000;
   const cached = responseCache.get(path);
-  if (cached !== undefined && cached.expiresAt > Date.now()) {
-    if (options.signal?.aborted === true) {
-      throw new DOMException('Aborted', 'AbortError');
+  if (cached !== undefined) {
+    if (cached.expiresAt > Date.now()) {
+      if (options.signal?.aborted === true) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      return cached.value;
     }
-    return cached.value;
+    responseCache.delete(path);
   }
   const value = await api(path, options);
-  responseCache.set(path, { value, expiresAt: Date.now() + cacheMs });
+  const now = Date.now();
+  for (const [key, entry] of responseCache) {
+    if (entry.expiresAt <= now) {
+      responseCache.delete(key);
+    }
+  }
+  while (responseCache.size >= MAX_RESPONSE_CACHE_ENTRIES) {
+    const oldest = responseCache.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    responseCache.delete(oldest);
+  }
+  responseCache.set(path, { value, expiresAt: now + cacheMs });
   return value;
 }
 
