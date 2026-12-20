@@ -108,7 +108,8 @@ New test files and assertions are additive and allowed unless they contain skip/
 - Server binds `127.0.0.1` by default; state lives in an owner-only store directory
   (`mode 0700`, DB/artifacts `0600`) outside Git (`.proofrail/` ignored).
 - API input is validated with strict Zod schemas; bodies capped at 64 KB; JSON content type
-  required; cross-origin and `Sec-Fetch-Site: cross-site` mutations rejected; no CORS headers.
+  required; cross-origin and `Sec-Fetch-Site: cross-site` mutations rejected; loopback Host/port
+  validated against DNS rebinding; no CORS headers.
 - Responses set strict CSP (`default-src 'self'`, no inline style/script), nosniff, frame denial,
   no-referrer, same-origin resource policy and permissions policy. Conditional GET uses ETags;
   JSON/static/artifact responses compress with Brotli/gzip.

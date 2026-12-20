@@ -24,7 +24,7 @@ src/
     integrity.ts       Baseline-vs-candidate analysis, findings, counts, report digest.
     repo-inspect.ts    Suggested verification command from repository metadata.
   storage/
-    database.ts        node:sqlite schema v1 migrations, owner-only store dir/file.
+    database.ts        node:sqlite schema v2 migrations, owner-only store dir/file.
     store.ts           Typed store: repos, baselines/files, runs/steps, evidence, approvals,
                        outbox, artifacts, event log; leases, fencing, recovery transactions.
   verification/
@@ -84,15 +84,16 @@ Strict parsing at the boundary; unknown env vars ignored; CLI `--store`/`--host`
 for commands that accept them. No secret-bearing config exists; future secrets require a dedicated
 schema/redaction review and threat-model update.
 
-### Storage schema (SQLite, WAL, schema v1)
+### Storage schema (SQLite, WAL, schema v2)
 
 `repositories`, `baselines`, `baseline_files` (path, kind, mode, size, sha256, parsed metadata),
 `runs` (inputs, candidate binding, status/stage, verification outputs/flags, integrity report and
 digest, lease owner/token/expiry, timestamps, promotion timestamp), `run_steps` (checkpoint/timeline
 status), `run_evidence` (append-only hashed payloads), `run_approvals` (append-only human
-decisions), `outbox` (unique idempotency key, attempts, result/error), `artifacts` (filename, path,
-bytes, sha256), `run_events` (SSE replay log, pruned). Store directory is `0700`; DB/artifact files
-are `0600` on a best-effort basis.
+decisions), `outbox` (unique idempotency key, attempts, result/error, promotion lease owner/expiry),
+`artifacts` (filename, path, bytes, sha256), `run_events` (SSE replay log, pruned). Schema v2 adds
+outbox lease columns so concurrent or crash-interrupted promotions are fenced and reclaimable.
+Store directory is `0700`; DB/artifact files are `0600` on a best-effort basis.
 
 ### Run state machine
 
@@ -141,8 +142,10 @@ Draft bundles are written atomically under `<store>/artifacts/<runId>/`: `draft-
 findings, verification output, human decision, never-merge notice), `evidence.json`
 (`proofrail.evidence.v1`: run/baseline/candidate/integrity/approvals/evidence/steps), and
 `candidate.patch` (bounded, includes untracked working-tree files; generated with `git diff`).
-Completion records artifact sha256/bytes, outbox result and a `draft_bundle` evidence row in one
-transaction; repeated calls return the existing artifacts without rewriting.
+Promotion claims the outbox row with a renewable owner lease, writes artifacts atomically, and
+records artifact sha256/bytes, outbox result and a single `draft_bundle` evidence row in one
+fenced transaction; repeated or concurrent calls return the existing artifacts without duplicating
+work or evidence, and stale dead-owner leases are reclaimed on recovery.
 
 ### Testing and quality gates
 
