@@ -1870,6 +1870,7 @@ function renderBaselineDetail({ baseline }) {
               id="baseline-search"
               name="q"
               type="search"
+              maxlength="200"
               placeholder="tests/, package.json, config…"
               value="${filesState.query}"
               autocomplete="off"
@@ -2312,6 +2313,14 @@ async function renderRoute({ focusMain = false, focusInfo = null } = {}) {
     state.refreshController.abort();
     state.refreshController = null;
   }
+  if (state.baselineFiles.controller !== null) {
+    state.baselineFiles.controller.abort();
+    state.baselineFiles.controller = null;
+  }
+  if (baselineLoadController !== null) {
+    baselineLoadController.abort();
+    baselineLoadController = null;
+  }
   state.refreshToken += 1;
   const route = parseHash();
   const previousPath = state.route?.path;
@@ -2620,6 +2629,7 @@ function openAddRepoDialog() {
             id="repo-path"
             name="path"
             type="text"
+            maxlength="4096"
             required
             autocomplete="off"
             spellcheck="false"
@@ -2698,6 +2708,7 @@ async function openBaselineDialog(presetRepoId) {
               id="baseline-ref"
               name="ref"
               type="text"
+              maxlength="255"
               value="HEAD"
               required
               autocomplete="off"
@@ -2847,6 +2858,7 @@ async function openRunDialog(presetRepoId) {
               id="run-candidate"
               name="candidateRef"
               type="text"
+              maxlength="255"
               value="working-tree"
               required
               autocomplete="off"
@@ -2863,6 +2875,7 @@ async function openRunDialog(presetRepoId) {
               id="run-command"
               name="verifyCommand"
               type="text"
+              maxlength="1000"
               value="${selectedRepo.suggestedVerifyCommand}"
               required
               autocomplete="off"
@@ -3191,6 +3204,7 @@ const actionHandlers = {
     } catch (error) {
       element.disabled = false;
       element.innerHTML = originalHtml;
+      element.focus({ preventScroll: true });
       showToast(error instanceof ApiError ? error.message : 'Unable to cancel run.', 'error');
     }
   },
@@ -3208,6 +3222,7 @@ const actionHandlers = {
     } catch (error) {
       element.disabled = false;
       element.innerHTML = originalHtml;
+      element.focus({ preventScroll: true });
       showToast(error instanceof ApiError ? error.message : 'Unable to retry run.', 'error');
     }
   },
@@ -3232,6 +3247,7 @@ const actionHandlers = {
     } catch (error) {
       element.disabled = false;
       element.innerHTML = originalHtml;
+      element.focus({ preventScroll: true });
       showToast(
         error instanceof ApiError ? error.message : 'Unable to generate draft bundle.',
         'error',
