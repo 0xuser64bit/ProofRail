@@ -775,6 +775,87 @@ describe('store runs, leases, and evidence', () => {
         expect(rejected.run.status).toBe('rejected');
         expect(rejected.run.rejectedAt).not.toBeNull();
       }
+
+      // Rejecting findings does not require a rationale, but approving any finding does.
+      const rejectedFindings = finishPassing(true);
+      const rejectedWithFindings = store.decideRun({
+        runId: rejectedFindings.id,
+        decision: 'rejected',
+        reviewer: 'Grace',
+        note: '',
+      });
+      expect(rejectedWithFindings.ok).toBe(true);
+      if (rejectedWithFindings.ok) {
+        expect(rejectedWithFindings.run.status).toBe('rejected');
+      }
+
+      const advisoryRun = createRun(store, repoId, baselineId);
+      const advisoryClaim = store.claimNextRun('worker-a', 60_000);
+      if (advisoryClaim === null) {
+        throw new Error('Expected claim');
+      }
+      store.recordIntegrity(advisoryRun.id, 'worker-a', advisoryClaim.token, {
+        policyVersion: 'test',
+        baselineDigest: 'b',
+        candidateDigest: 'c',
+        findings: [
+          {
+            ruleId: 'MANIFEST_CHANGED',
+            severity: 'low',
+            approvalRequired: false,
+            category: 'manifests',
+            title: 'Manifest changed',
+            path: 'package.json',
+            message: 'Manifest or lockfile changed',
+            evidence: {},
+          },
+        ],
+        counts: { critical: 0, high: 0, medium: 0, low: 1, info: 0 },
+        approvalRequired: false,
+        autoPassed: true,
+        stats: {
+          baselineFiles: 1,
+          candidateFiles: 1,
+          addedFiles: 0,
+          removedFiles: 0,
+          modifiedFiles: 1,
+          addedTestFiles: 0,
+          removedTestFiles: 0,
+          modifiedTestFiles: 0,
+          changedProtectedFiles: 1,
+        },
+        digest: 'advisory-report',
+      });
+      store.recordVerification(advisoryRun.id, 'worker-a', advisoryClaim.token, {
+        status: 'passed',
+        exitCode: 0,
+        durationMs: 5,
+        stdout: '',
+        stderr: '',
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        timedOut: false,
+      });
+      store.finishRun(advisoryRun.id, 'worker-a', advisoryClaim.token, {
+        status: 'passed',
+        evidence: [],
+      });
+      expect(
+        store.decideRun({
+          runId: advisoryRun.id,
+          decision: 'approved',
+          reviewer: 'Ada',
+          note: '',
+        }),
+      ).toEqual({ ok: false, code: 'NOTE_REQUIRED' });
+      expect(
+        store.decideRun({
+          runId: advisoryRun.id,
+          decision: 'approved',
+          reviewer: 'Ada',
+          note: 'Reviewed dependency-only change.',
+        }).ok,
+      ).toBe(true);
       expect(
         store.decideRun({ runId: 'run_missing', decision: 'approved', reviewer: 'A', note: 'x' }),
       ).toEqual({

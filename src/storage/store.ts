@@ -1656,7 +1656,7 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       const timestamp = nowIso(input.now);
       return transaction((emit) => {
         const row = statement(
-          'SELECT status, repo_id, approval_required, verification_status, candidate_digest, integrity_digest FROM runs WHERE id = ?',
+          'SELECT status, repo_id, approval_required, verification_status, candidate_digest, integrity_digest, integrity_counts_json FROM runs WHERE id = ?',
         ).get(input.runId);
         if (row === undefined) {
           return { ok: false, code: 'NOT_FOUND' };
@@ -1668,8 +1668,15 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
         if (requireString(row, 'verification_status') !== 'passed') {
           return { ok: false, code: 'VERIFICATION_NOT_PASSED' };
         }
+        const counts = parseIntegrityCountsJson(optionalString(row, 'integrity_counts_json'));
+        const hasFindings =
+          counts !== null &&
+          counts.critical + counts.high + counts.medium + counts.low + counts.info > 0;
         if (
-          (optionalBoolean(row, 'approval_required') === true || status === 'needs_review') &&
+          input.decision === 'approved' &&
+          (optionalBoolean(row, 'approval_required') === true ||
+            status === 'needs_review' ||
+            hasFindings) &&
           input.note.trim().length === 0
         ) {
           return { ok: false, code: 'NOTE_REQUIRED' };

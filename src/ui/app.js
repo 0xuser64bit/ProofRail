@@ -1246,7 +1246,8 @@ function renderArtifacts(run) {
 function renderRunAside(run) {
   const decision = run.approvals.at(-1);
   const reviewable = run.status === 'passed' || run.status === 'needs_review';
-  const noteRequired = run.status === 'needs_review' || run.approvalRequired === true;
+  const noteRequired =
+    run.status === 'needs_review' || run.approvalRequired === true || totalFindings(run) > 0;
   const noteValue = state.approval.notes.get(run.id) ?? '';
   const canRetry =
     run.status === 'failed' || run.status === 'cancelled' || run.status === 'rejected';
@@ -1273,7 +1274,7 @@ function renderRunAside(run) {
         <div class="field">
           <label for="review-note">
             Note
-            <span class="optional">${noteRequired ? 'required' : 'optional'}</span>
+            <span class="optional">${noteRequired ? 'required for approval' : 'optional'}</span>
           </label>
           <textarea
             id="review-note"
@@ -1281,7 +1282,7 @@ function renderRunAside(run) {
             maxlength="2000"
             placeholder="${
               noteRequired
-                ? 'Explain why these integrity findings are acceptable.'
+                ? 'Explain why these integrity findings are acceptable for approval.'
                 : 'Optional context for the draft bundle.'
             }"
             data-input="approval-note"
@@ -3443,7 +3444,7 @@ const submitHandlers = {
     }
     if (
       decision === 'approved' &&
-      (run.status === 'needs_review' || run.approvalRequired === true) &&
+      (run.status === 'needs_review' || run.approvalRequired === true || totalFindings(run) > 0) &&
       note.length === 0
     ) {
       setFormError(

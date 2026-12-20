@@ -1039,7 +1039,7 @@ function reviewCommand(args: readonly string[], config: AppConfig): number {
       const messages: Record<typeof result.code, string> = {
         NOT_FOUND: 'Run not found',
         NOT_REVIEWABLE: 'Run is not awaiting a review decision',
-        NOTE_REQUIRED: 'A --note is required when integrity findings need approval',
+        NOTE_REQUIRED: 'A --note is required when approving integrity findings',
         VERIFICATION_NOT_PASSED: 'Independent verification must pass before review',
       };
       throw new UsageError(messages[result.code], 'review');

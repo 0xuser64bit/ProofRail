@@ -673,7 +673,7 @@ export function createProofrailServer(options: ProofrailServerOptions): Proofrai
               throw new HttpError(
                 422,
                 'NOTE_REQUIRED',
-                'A reviewer note is required when integrity findings need approval',
+                'A reviewer note is required when approving integrity findings',
               );
             case 'VERIFICATION_NOT_PASSED':
               throw new HttpError(
