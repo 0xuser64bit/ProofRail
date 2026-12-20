@@ -63,6 +63,11 @@ describe('sandbox configuration', () => {
     const dirty =
       '\u001b[31mAuthorization: Bearer abcdefghijklmnop\u001b[0m\n' +
       'token=supersecret123 password: "hunter2" ghp_abcdefghijklmnopqrstuvwx\n' +
+      'Authorization: Basic dXNlcjpwYXNzd29yZA==\n' +
+      'AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz1234567890\n' +
+      '-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretmaterial\n-----END PRIVATE KEY-----\n' +
+      'postgres://user:dbpassword@db.example/app\n' +
+      'jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature123\n' +
       'clean line\u0000with null';
     const clean = sanitizeOutput(dirty);
 
@@ -70,9 +75,19 @@ describe('sandbox configuration', () => {
     expect(clean).not.toContain('supersecret123');
     expect(clean).not.toContain('hunter2');
     expect(clean).not.toContain('ghp_abcdefghijklmnopqrstuvwx');
+    expect(clean).not.toContain('dXNlcjpwYXNzd29yZA==');
+    expect(clean).not.toContain('abcdefghijklmnopqrstuvwxyz1234567890');
+    expect(clean).not.toContain('secretmaterial');
+    expect(clean).not.toContain('dbpassword');
+    expect(clean).not.toContain('signature123');
     expect(clean).not.toContain('\u001b');
     expect(clean).not.toContain('\u0000');
     expect(clean).toContain('Authorization: Bearer [redacted]');
+    expect(clean).toContain('Authorization: Basic [redacted]');
+    expect(clean).toContain('AWS_SECRET_ACCESS_KEY=[redacted]');
+    expect(clean).toContain('[redacted private key]');
+    expect(clean).toContain('postgres://[redacted]@db.example/app');
+    expect(clean).toContain('jwt=[redacted]');
     expect(clean).toContain('token=[redacted]');
     expect(clean).toContain('clean linewith null');
   });

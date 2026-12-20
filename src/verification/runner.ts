@@ -21,6 +21,7 @@ const ANSI_ESCAPE = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const REDACTION_PATTERNS: readonly { readonly pattern: RegExp; readonly replacement: string }[] = [
   { pattern: /\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, replacement: '$1 [redacted]' },
+  { pattern: /\b(Basic)\s+[A-Za-z0-9+/=]{8,}/gi, replacement: '$1 [redacted]' },
   {
     pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
     replacement: '[redacted]',
@@ -28,7 +29,21 @@ const REDACTION_PATTERNS: readonly { readonly pattern: RegExp; readonly replacem
   { pattern: /\bAKIA[0-9A-Z]{16}\b/g, replacement: '[redacted]' },
   { pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/g, replacement: '[redacted]' },
   {
-    pattern: /\b(password|passwd|secret|token|api[_-]?key)\s*([:=])\s*["']?[^\s"']{4,}["']?/gi,
+    pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+    replacement: '[redacted]',
+  },
+  {
+    pattern:
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+    replacement: '[redacted private key]',
+  },
+  {
+    pattern: /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi,
+    replacement: '$1[redacted]@',
+  },
+  {
+    pattern:
+      /\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_-]*)\s*([:=])\s*["']?[^\s"']{4,}["']?/gi,
     replacement: '$1$2[redacted]',
   },
 ];
