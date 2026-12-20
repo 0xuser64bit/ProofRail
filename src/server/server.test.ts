@@ -710,6 +710,14 @@ describe('Proofrail HTTP API', () => {
     });
     expect(emptyCommand.status).toBe(400);
 
+    const coercedTimeout = await jsonRequest(`${harness.address.url}/api/runs`, 'POST', {
+      repoId: harness.repoId,
+      verifyCommand: 'npm test',
+      verifyTimeoutSeconds: true,
+    });
+    expect(coercedTimeout.status).toBe(400);
+    expect(errorCodeOf(coercedTimeout.body)).toBe('VALIDATION_FAILED');
+
     const noRepo = await jsonRequest(`${harness.address.url}/api/runs`, 'POST', {
       repoId: `repo_${'f'.repeat(20)}`,
       verifyCommand: 'npm test',

@@ -54,7 +54,7 @@ export const createRunSchema = z
       .min(1, 'Verification command is required')
       .max(1000, 'Verification command is too long')
       .refine((value) => !value.includes('\0'), 'Verification command contains invalid characters'),
-    verifyTimeoutSeconds: z.coerce
+    verifyTimeoutSeconds: z
       .number()
       .int('Timeout must be a whole number of seconds')
       .min(1, 'Timeout must be at least 1 second')
