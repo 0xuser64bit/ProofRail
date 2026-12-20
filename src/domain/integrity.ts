@@ -10,7 +10,7 @@ import {
   type Severity,
 } from './policy.ts';
 import { baseName } from './files.ts';
-import { verificationScripts, type TestFileMeta } from './test-parser.ts';
+import type { TestFileMeta } from './test-parser.ts';
 
 export interface IntegrityFinding {
   readonly ruleId: string;
@@ -222,7 +222,7 @@ function packageScripts(file: ManifestFile): Record<string, string> | undefined 
   if (file.meta?.type !== 'package' || !file.meta.value.parseable) {
     return undefined;
   }
-  return verificationScripts(file.meta.value.scripts);
+  return file.meta.value.scripts;
 }
 
 function packageConfig(file: ManifestFile): Record<string, unknown> | undefined {
@@ -262,7 +262,7 @@ function analyzeUpdatedManifest(
         makeFinding(
           'TEST_SCRIPT_CHANGED',
           candidate.path,
-          'Verification scripts in package.json changed or became unparseable',
+          'Scripts in package.json changed or became unparseable',
           {
             scriptsBefore: beforeScripts ?? null,
             scriptsAfter: afterScripts ?? null,

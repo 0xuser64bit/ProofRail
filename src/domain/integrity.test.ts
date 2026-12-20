@@ -287,6 +287,16 @@ describe('analyzeIntegrity', () => {
     expect(advisory[0]?.severity).toBe('low');
     expect(advisory[0]?.approvalRequired).toBe(false);
 
+    const indirectBaseline = packageFile(
+      JSON.stringify({ scripts: { test: 'npm run unit', unit: 'vitest run' } }),
+    );
+    const indirectChanged = packageFile(
+      JSON.stringify({ scripts: { test: 'npm run unit', unit: 'true' } }),
+    );
+    const indirectFindings = analyze([indirectBaseline], [indirectChanged]);
+    expect(ruleIds(indirectFindings)).toEqual(['TEST_SCRIPT_CHANGED']);
+    expect(indirectFindings[0]?.approvalRequired).toBe(true);
+
     const invalidPackage = packageFile('{broken');
     const brokenFindings = analyze([baselinePackage], [invalidPackage]);
     expect(ruleIds(brokenFindings)).toEqual(['TEST_SCRIPT_CHANGED']);

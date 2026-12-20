@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '2026-12-20.2';
+export const POLICY_VERSION = '2026-12-20.3';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -102,9 +102,9 @@ export const RULES: readonly RuleDefinition[] = [
   },
   {
     id: 'TEST_SCRIPT_CHANGED',
-    title: 'Verification script modified',
+    title: 'Package script modified',
     description:
-      'A package.json test, lint, typecheck, build, coverage, or CI script changed or became unparseable.',
+      'A package.json script changed or became unparseable; scripts can invoke or bypass verification commands.',
     severity: 'critical',
     approvalRequired: true,
     category: 'manifests',
