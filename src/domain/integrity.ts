@@ -218,6 +218,29 @@ function analyzeExistingTestFile(
   );
 }
 
+const PROTECTED_MANIFEST_BASENAMES = new Set([
+  'makefile',
+  'gnumakefile',
+  'pyproject.toml',
+  'setup.cfg',
+  'setup.py',
+  'cargo.toml',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'composer.json',
+  'pipfile',
+  'gemfile',
+]);
+
+function isProtectedManifest(file: ManifestFile): boolean {
+  if (file.kind !== 'manifest') {
+    return false;
+  }
+  const name = baseName(file.path).toLowerCase();
+  return name === 'package.json' || PROTECTED_MANIFEST_BASENAMES.has(name);
+}
+
 function packageScripts(file: ManifestFile): Record<string, string> | undefined {
   if (file.meta?.type !== 'package' || !file.meta.value.parseable) {
     return undefined;
@@ -356,6 +379,18 @@ function analyzeAddedFile(candidate: ManifestFile, findings: IntegrityFinding[])
         }),
       );
       break;
+    case 'manifest':
+      if (isProtectedManifest(candidate)) {
+        findings.push(
+          makeFinding(
+            'TEST_CONFIG_ADDED',
+            candidate.path,
+            'New package or build/test manifest added',
+            { candidateSha256: candidate.sha256 },
+          ),
+        );
+      }
+      break;
     default:
       break;
   }
@@ -402,11 +437,22 @@ function analyzeRemovedFile(baseline: ManifestFile, findings: IntegrityFinding[]
       );
       break;
     case 'manifest':
-      findings.push(
-        makeFinding('MANIFEST_CHANGED', baseline.path, 'Manifest or lockfile was deleted', {
-          baselineSha256: baseline.sha256,
-        }),
-      );
+      if (isProtectedManifest(baseline)) {
+        findings.push(
+          makeFinding(
+            'TEST_CONFIG_DELETED',
+            baseline.path,
+            'Package or build/test manifest was deleted',
+            { baselineSha256: baseline.sha256 },
+          ),
+        );
+      } else {
+        findings.push(
+          makeFinding('MANIFEST_CHANGED', baseline.path, 'Manifest or lockfile was deleted', {
+            baselineSha256: baseline.sha256,
+          }),
+        );
+      }
       break;
     default:
       break;
@@ -465,7 +511,28 @@ function analyzeChangedProtectedFile(
       );
       break;
     case 'manifest':
-      analyzeUpdatedManifest(baseline, candidate, findings);
+      if (baseName(candidate.path) === 'package.json') {
+        analyzeUpdatedManifest(baseline, candidate, findings);
+      } else if (isProtectedManifest(baseline)) {
+        findings.push(
+          makeFinding(
+            'TEST_CONFIG_CHANGED',
+            candidate.path,
+            'Build or verification manifest was modified',
+            {
+              baselineSha256: baseline.sha256,
+              candidateSha256: candidate.sha256,
+            },
+          ),
+        );
+      } else {
+        findings.push(
+          makeFinding('MANIFEST_CHANGED', candidate.path, 'Manifest or lockfile changed', {
+            baselineSha256: baseline.sha256,
+            candidateSha256: candidate.sha256,
+          }),
+        );
+      }
       break;
     default:
       break;

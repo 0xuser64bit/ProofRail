@@ -302,6 +302,40 @@ describe('analyzeIntegrity', () => {
     expect(ruleIds(brokenFindings)).toEqual(['TEST_SCRIPT_CHANGED']);
   });
 
+  it('flags changes, additions, and deletions of build and test manifests', () => {
+    const makefile = plainFile('Makefile', 'manifest', 'test:\n\tvitest run\n');
+    const pyproject = plainFile('pyproject.toml', 'manifest', '[tool.pytest.ini_options]\n');
+    const changed = analyze(
+      [makefile, pyproject, plainFile('pnpm-lock.yaml', 'manifest', 'lock')],
+      [
+        plainFile('Makefile', 'manifest', 'test:\n\ttrue\n'),
+        plainFile('pyproject.toml', 'manifest', '[tool.pytest.ini_options]\naddopts="-k none"\n'),
+        plainFile('pnpm-lock.yaml', 'manifest', 'lock-2'),
+      ],
+    );
+    const changedIds = ruleIds(changed);
+    expect(changedIds.filter((id) => id === 'TEST_CONFIG_CHANGED')).toHaveLength(2);
+    expect(changedIds).toContain('MANIFEST_CHANGED');
+    expect(changed.find((finding) => finding.path === 'Makefile')?.approvalRequired).toBe(true);
+
+    const deleted = analyze([makefile], []);
+    expect(ruleIds(deleted)).toEqual(['TEST_CONFIG_DELETED']);
+    expect(deleted[0]?.approvalRequired).toBe(true);
+
+    const added = analyze(
+      [plainFile('src/app.ts', 'source')],
+      [plainFile('Makefile', 'manifest', 'test:\n\ttrue\n')],
+    );
+    expect(ruleIds(added)).toEqual(['TEST_CONFIG_ADDED']);
+    expect(added[0]?.approvalRequired).toBe(true);
+
+    const packageDeleted = analyze(
+      [packageFile(JSON.stringify({ scripts: { test: 'vitest run' } }))],
+      [],
+    );
+    expect(ruleIds(packageDeleted)).toEqual(['TEST_CONFIG_DELETED']);
+  });
+
   it('flags embedded package.json runner and coverage configuration changes', () => {
     const baseline = packageFile(
       JSON.stringify({

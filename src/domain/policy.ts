@@ -1,4 +1,4 @@
-export const POLICY_VERSION = '2026-12-20.3';
+export const POLICY_VERSION = '2026-12-20.4';
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -79,7 +79,7 @@ export const RULES: readonly RuleDefinition[] = [
     id: 'TEST_CONFIG_CHANGED',
     title: 'Test configuration modified',
     description:
-      'Test runner, embedded package configuration, or TypeScript configuration changed relative to the trusted baseline.',
+      'Test runner, embedded package configuration, build/test manifest, or TypeScript configuration changed relative to the trusted baseline.',
     severity: 'critical',
     approvalRequired: true,
     category: 'test-config',
@@ -87,7 +87,8 @@ export const RULES: readonly RuleDefinition[] = [
   {
     id: 'TEST_CONFIG_DELETED',
     title: 'Test configuration deleted',
-    description: 'A protected test or TypeScript configuration file was removed.',
+    description:
+      'A protected test, build/test manifest, or TypeScript configuration file was removed.',
     severity: 'critical',
     approvalRequired: true,
     category: 'test-config',
@@ -95,7 +96,8 @@ export const RULES: readonly RuleDefinition[] = [
   {
     id: 'TEST_CONFIG_ADDED',
     title: 'Test configuration added',
-    description: 'A new test runner configuration file can change discovery or execution behavior.',
+    description:
+      'A new test runner, build manifest, or package configuration can change discovery or execution behavior.',
     severity: 'high',
     approvalRequired: true,
     category: 'test-config',
