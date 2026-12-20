@@ -23,14 +23,34 @@ afterEach(async () => {
 
 function manifestWith(files: readonly Partial<ManifestFile>[]): ReturnType<typeof buildManifest> {
   return buildManifest(
-    files.map((file, index) => ({
-      path: file.path ?? `tests/file-${String(index)}.test.ts`,
-      kind: file.kind ?? 'test',
-      mode: file.mode ?? '100644',
-      size: file.size ?? 10,
-      sha256: file.sha256 ?? `hash-${String(index)}`,
-      meta: file.meta ?? null,
-    })),
+    files.map((file, index) => {
+      const path = file.path ?? `tests/file-${String(index)}.test.ts`;
+      const kind = file.kind ?? 'test';
+      const defaultMeta =
+        kind === 'test'
+          ? {
+              type: 'test' as const,
+              value: {
+                parseable: true,
+                titles: [],
+                assertions: 0,
+                skips: 0,
+                focuses: 0,
+                lines: 0,
+              },
+            }
+          : path === 'package.json'
+            ? { type: 'package' as const, value: { parseable: true, scripts: {} } }
+            : null;
+      return {
+        path,
+        kind,
+        mode: file.mode ?? '100644',
+        size: file.size ?? 10,
+        sha256: file.sha256 ?? `hash-${String(index)}`,
+        meta: file.meta === undefined ? defaultMeta : file.meta,
+      };
+    }),
   );
 }
 
@@ -145,6 +165,15 @@ describe('store repositories and baselines', () => {
           "UPDATE baseline_files SET sha256 = 'tampered' WHERE baseline_id = ? AND path = 'src/app.ts'",
         )
         .run(baseline.id);
+      expect(() => store.getBaselineManifest(baseline.id)).toThrow(StoreError);
+      db.db
+        .prepare(
+          "UPDATE baseline_files SET sha256 = ?, meta_json = 'not-json' WHERE baseline_id = ? AND path = 'tests/a.test.ts'",
+        )
+        .run(
+          manifest.files.find((file) => file.path === 'tests/a.test.ts')?.sha256 ?? '',
+          baseline.id,
+        );
       expect(() => store.getBaselineManifest(baseline.id)).toThrow(StoreError);
     } finally {
       db.close();
@@ -762,6 +791,15 @@ describe('store runs, leases, and evidence', () => {
       expect(store.getRun(run.id)?.evidence.some((item) => item.kind === 'draft_bundle')).toBe(
         true,
       );
+      // Re-completing an already applied promotion is a no-op, not a duplicate evidence row.
+      const completedAgain = store.completePromotion(run.id, first.outbox.id, [artifact], {
+        title: 'Duplicate',
+      });
+      expect(completedAgain?.promotedAt).not.toBeNull();
+      expect(store.listOutbox()[0]).toMatchObject({ status: 'applied', attempts: 2 });
+      expect(
+        store.getRun(run.id)?.evidence.filter((item) => item.kind === 'draft_bundle'),
+      ).toHaveLength(1);
       expect(store.completePromotion('run_missing', first.outbox.id, [], {})).toBeNull();
     } finally {
       db.close();

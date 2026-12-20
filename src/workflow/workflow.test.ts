@@ -507,6 +507,51 @@ describe('durable run processor', () => {
     expect(finished.status).toBe('passed');
   });
 
+  it('observes cancellation requested by another process sharing the same store', async () => {
+    const run = queueRun();
+    let started: (() => void) | undefined;
+    const startedPromise = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const processor = track(
+      startProcessor(
+        fixture.store,
+        (request) =>
+          new Promise<VerificationResult>((resolve) => {
+            started?.();
+            request.signal?.addEventListener(
+              'abort',
+              () => {
+                resolve(
+                  fakeVerification({
+                    status: 'cancelled',
+                    exitCode: null,
+                    cancelled: true,
+                    errorCode: 'CANCELLED',
+                    errorMessage: 'Verification cancelled',
+                  }),
+                );
+              },
+              { once: true },
+            );
+          }),
+      ),
+    );
+    const externalDb = openDatabase(dirname(fixture.store.databasePath));
+    const externalStore = createStore(externalDb.db, externalDb.path);
+    try {
+      processor.start();
+      processor.wake();
+      await startedPromise;
+      const cancel = externalStore.requestCancel(run.id);
+      expect(cancel.outcome).toBe('requested');
+      const finished = await processor.awaitRunTerminal(run.id, 5000);
+      expect(finished).toMatchObject({ status: 'cancelled', verificationStatus: 'cancelled' });
+    } finally {
+      externalDb.close();
+    }
+  });
+
   it('observes a run completed by another process sharing the same store', async () => {
     const run = queueRun();
     const processor = track(
@@ -713,6 +758,54 @@ describe('idempotent draft bundle promotion', () => {
       artifactsDir: fixture.artifactsDir,
     });
     expect(again).toMatchObject({ ok: true, alreadyPromoted: true });
+  });
+
+  it('reclaims a promotion whose worker died mid-flight', async () => {
+    const run = await runToApproval();
+    const begun = fixture.store.beginPromotion(run.id);
+    if (!begun.ok || begun.outbox === null) {
+      throw new Error('Expected pending outbox');
+    }
+    const claim = fixture.store.claimPromotion(
+      begun.outbox.id,
+      'promotion:99999999:deadbeef',
+      60_000,
+    );
+    expect(claim.claimed).toBe(true);
+    const count = await processPendingPromotions({
+      store: fixture.store,
+      artifactsDir: fixture.artifactsDir,
+    });
+    expect(count).toBe(1);
+    expect(fixture.store.listOutbox()[0]).toMatchObject({ status: 'applied' });
+    expect(fixture.store.getRun(run.id)?.artifacts).toHaveLength(3);
+  });
+
+  it('serializes concurrent promotion calls into one idempotent bundle', async () => {
+    const run = await runToApproval();
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        promoteRun({
+          store: fixture.store,
+          runId: run.id,
+          artifactsDir: fixture.artifactsDir,
+        }),
+      ),
+    );
+    for (const result of results) {
+      expect(result.ok).toBe(true);
+    }
+    expect(results.filter((result) => result.ok && !result.alreadyPromoted)).toHaveLength(1);
+    expect(results.filter((result) => result.ok && result.alreadyPromoted)).toHaveLength(4);
+    const artifacts = results.map((result) => (result.ok ? result.artifacts : []));
+    for (const entry of artifacts) {
+      expect(entry).toEqual(artifacts[0]);
+    }
+    expect(fixture.store.listOutbox()).toHaveLength(1);
+    expect(fixture.store.listOutbox()[0]).toMatchObject({ status: 'applied', attempts: 1 });
+    expect(
+      fixture.store.getRun(run.id)?.evidence.filter((item) => item.kind === 'draft_bundle'),
+    ).toHaveLength(1);
   });
 
   it('fails closed for unknown runs and non-approved runs', async () => {

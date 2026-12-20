@@ -394,6 +394,74 @@ async function buildAndWriteArtifacts(
   return built;
 }
 
+const PROMOTION_LEASE_TTL_MS = 60_000;
+const PROMOTION_HEARTBEAT_MS = 15_000;
+const PROMOTION_WAIT_TIMEOUT_MS = 15_000;
+const PROMOTION_WAIT_POLL_MS = 50;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolveDelay) => {
+    setTimeout(resolveDelay, ms);
+  });
+}
+
+function parsePromotionOwnerPid(owner: string | null): number | null {
+  if (owner === null) {
+    return null;
+  }
+  const match = /^promotion:(\d+):[0-9a-f]+$/.exec(owner);
+  if (match === null) {
+    return null;
+  }
+  const pid = Number.parseInt(match[1] ?? '', 10);
+  return Number.isFinite(pid) && pid > 0 ? pid : null;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'EPERM';
+  }
+}
+
+function isStalePromotion(
+  outbox: { readonly leaseOwner: string | null; readonly leaseExpiresAt: string | null },
+  nowIso: string,
+): boolean {
+  if (outbox.leaseExpiresAt === null || outbox.leaseExpiresAt <= nowIso) {
+    return true;
+  }
+  const pid = parsePromotionOwnerPid(outbox.leaseOwner);
+  if (pid === null) {
+    return true;
+  }
+  return pid !== process.pid && !isProcessAlive(pid);
+}
+
+function existingPromotionResult(
+  store: ProofrailStore,
+  runId: string,
+  alreadyPromoted: boolean,
+): PromotionResult {
+  const run = store.getRun(runId);
+  if (run === null) {
+    return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
+  }
+  return {
+    ok: true,
+    runId,
+    alreadyPromoted,
+    artifacts: run.artifacts.map((artifact) => ({
+      kind: artifact.kind,
+      filename: artifact.filename,
+      bytes: artifact.bytes,
+      sha256: artifact.sha256,
+    })),
+  };
+}
+
 export async function promoteRun(options: {
   readonly store: ProofrailStore;
   readonly runId: string;
@@ -411,21 +479,7 @@ export async function promoteRun(options: {
     return { ok: false, code: begun.code, message: messages[begun.code] };
   }
   if (begun.alreadyPromoted) {
-    const run = store.getRun(runId);
-    if (run === null) {
-      return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
-    }
-    return {
-      ok: true,
-      runId,
-      alreadyPromoted: true,
-      artifacts: run.artifacts.map((artifact) => ({
-        kind: artifact.kind,
-        filename: artifact.filename,
-        bytes: artifact.bytes,
-        sha256: artifact.sha256,
-      })),
-    };
+    return existingPromotionResult(store, runId, true);
   }
   if (begun.outbox === null) {
     return {
@@ -436,26 +490,65 @@ export async function promoteRun(options: {
   }
   const outbox = begun.outbox;
   if (outbox.status === 'applied') {
-    const run = store.getRun(runId);
-    if (run === null) {
+    return existingPromotionResult(store, runId, true);
+  }
+
+  const owner = `promotion:${String(process.pid)}:${randomBytes(6).toString('hex')}`;
+  if (outbox.status === 'processing' && isStalePromotion(outbox, new Date().toISOString())) {
+    store.releasePromotionLease(outbox.id, outbox.leaseOwner);
+  }
+  let claim = store.claimPromotion(outbox.id, owner, PROMOTION_LEASE_TTL_MS);
+  if (!claim.claimed) {
+    if (claim.status === 'applied') {
+      return existingPromotionResult(store, runId, true);
+    }
+    if (claim.status === 'missing') {
       return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
     }
-    return {
-      ok: true,
-      runId,
-      alreadyPromoted: true,
-      artifacts: run.artifacts.map((artifact) => ({
-        kind: artifact.kind,
-        filename: artifact.filename,
-        bytes: artifact.bytes,
-        sha256: artifact.sha256,
-      })),
-    };
+    const deadline = Date.now() + PROMOTION_WAIT_TIMEOUT_MS;
+    while (!claim.claimed && Date.now() < deadline) {
+      await delay(PROMOTION_WAIT_POLL_MS);
+      const current = store.getRunSummary(runId);
+      if (current === null) {
+        return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
+      }
+      if (current.promotedAt !== null) {
+        return existingPromotionResult(store, runId, true);
+      }
+      claim = store.claimPromotion(outbox.id, owner, PROMOTION_LEASE_TTL_MS);
+      if (claim.status === 'applied') {
+        return existingPromotionResult(store, runId, true);
+      }
+      if (claim.status === 'missing') {
+        return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
+      }
+    }
+    if (!claim.claimed) {
+      return {
+        ok: false,
+        code: 'PROMOTION_FAILED',
+        message: 'Draft bundle promotion is already in progress',
+      };
+    }
   }
+
+  const heartbeat = setInterval(() => {
+    try {
+      store.renewPromotionLease(
+        outbox.id,
+        owner,
+        new Date(Date.now() + PROMOTION_LEASE_TTL_MS).toISOString(),
+      );
+    } catch {
+      // Lease renewal is best effort; completion remains fenced on the owner token.
+    }
+  }, PROMOTION_HEARTBEAT_MS);
+  heartbeat.unref();
 
   try {
     const run = store.getRun(runId);
     if (run === null) {
+      store.failPromotion(outbox.id, 'Run not found', Date.now(), owner);
       return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
     }
     const built = await buildAndWriteArtifacts(run, artifactsDir);
@@ -476,13 +569,22 @@ export async function promoteRun(options: {
         sha256: artifact.sha256,
       })),
     };
-    const completed = store.completePromotion(runId, outbox.id, artifactInputs, resultPayload);
+    const completed = store.completePromotion(
+      runId,
+      outbox.id,
+      artifactInputs,
+      resultPayload,
+      undefined,
+      owner,
+    );
     if (completed === null) {
-      return {
-        ok: false,
-        code: 'PROMOTION_FAILED',
-        message: 'Run state changed while generating the draft bundle',
-      };
+      const current = store.getRunSummary(runId);
+      if (current?.promotedAt !== null && current?.promotedAt !== undefined) {
+        return existingPromotionResult(store, runId, true);
+      }
+      const message = 'Run state changed while generating the draft bundle';
+      store.failPromotion(outbox.id, message, Date.now(), owner);
+      return { ok: false, code: 'PROMOTION_FAILED', message };
     }
     return {
       ok: true,
@@ -498,8 +600,10 @@ export async function promoteRun(options: {
   } catch (error) {
     const message =
       error instanceof Error ? error.message.slice(0, 300) : 'Unable to generate draft bundle';
-    store.failPromotion(outbox.id, message);
+    store.failPromotion(outbox.id, message, Date.now(), owner);
     return { ok: false, code: 'PROMOTION_FAILED', message };
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
@@ -508,8 +612,13 @@ export async function processPendingPromotions(options: {
   readonly artifactsDir: string;
 }): Promise<number> {
   let processed = 0;
+  const nowIso = new Date().toISOString();
   for (const outbox of options.store.listOutbox()) {
-    if (outbox.status !== 'pending') {
+    let ready = outbox.status === 'pending';
+    if (outbox.status === 'processing' && isStalePromotion(outbox, nowIso)) {
+      ready = options.store.releasePromotionLease(outbox.id, outbox.leaseOwner);
+    }
+    if (!ready) {
       continue;
     }
     const result = await promoteRun({

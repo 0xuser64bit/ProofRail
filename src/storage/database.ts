@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const MIGRATIONS: readonly string[] = [
   `
@@ -145,6 +145,11 @@ const MIGRATIONS: readonly string[] = [
     payload_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  `,
+  `
+  ALTER TABLE outbox ADD COLUMN lease_owner TEXT;
+  ALTER TABLE outbox ADD COLUMN lease_expires_at TEXT;
+  CREATE INDEX idx_outbox_status_lease ON outbox(status, lease_expires_at);
   `,
 ];
 

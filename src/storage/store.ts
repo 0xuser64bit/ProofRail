@@ -14,7 +14,7 @@ import {
   type IntegrityReport,
 } from '../domain/integrity.ts';
 import { createId } from '../domain/ids.ts';
-import type { FileKind } from '../domain/files.ts';
+import { baseName, type FileKind } from '../domain/files.ts';
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -238,12 +238,20 @@ export interface OutboxRecord {
   readonly idempotencyKey: string;
   readonly effectType: string;
   readonly runId: string;
-  readonly status: 'pending' | 'applied' | 'failed';
+  readonly status: 'pending' | 'processing' | 'applied' | 'failed';
   readonly attempts: number;
   readonly result: unknown;
   readonly lastError: string | null;
+  readonly leaseOwner: string | null;
+  readonly leaseExpiresAt: string | null;
   readonly createdAt: string;
   readonly appliedAt: string | null;
+}
+
+export interface PromotionClaim {
+  readonly claimed: boolean;
+  readonly status: 'missing' | 'pending' | 'processing' | 'applied' | 'failed';
+  readonly runId: string | null;
 }
 
 export interface DashboardStats {
@@ -631,16 +639,26 @@ function mapRunDetail(
 
 function mapOutbox(row: Row): OutboxRecord {
   const statusValue = requireString(row, 'status');
+  const status =
+    statusValue === 'applied'
+      ? 'applied'
+      : statusValue === 'failed'
+        ? 'failed'
+        : statusValue === 'processing'
+          ? 'processing'
+          : 'pending';
   const resultJson = optionalString(row, 'result_json');
   return {
     id: requireNumber(row, 'id'),
     idempotencyKey: requireString(row, 'idempotency_key'),
     effectType: requireString(row, 'effect_type'),
     runId: requireString(row, 'run_id'),
-    status: statusValue === 'applied' ? 'applied' : statusValue === 'failed' ? 'failed' : 'pending',
+    status,
     attempts: requireNumber(row, 'attempts'),
     result: resultJson === null ? null : parseJsonValue(resultJson),
     lastError: optionalString(row, 'last_error'),
+    leaseOwner: optionalString(row, 'lease_owner'),
+    leaseExpiresAt: optionalString(row, 'lease_expires_at'),
     createdAt: requireString(row, 'created_at'),
     appliedAt: optionalString(row, 'applied_at'),
   };
@@ -742,14 +760,23 @@ export interface ProofrailStore {
   retryRun(runId: string, now?: string): RetryResult;
 
   beginPromotion(runId: string, now?: string): BeginPromotionResult;
+  claimPromotion(
+    outboxId: number,
+    owner: string,
+    leaseTtlMs: number,
+    nowMs?: number,
+  ): PromotionClaim;
+  renewPromotionLease(outboxId: number, owner: string, expiresAt: string): boolean;
+  releasePromotionLease(outboxId: number, expectedOwner: string | null): boolean;
   completePromotion(
     runId: string,
     outboxId: number,
     artifacts: readonly PromotionArtifactInput[],
     result: unknown,
     nowMs?: number,
+    leaseOwner?: string,
   ): RunSummary | null;
-  failPromotion(outboxId: number, errorMessage: string, nowMs?: number): void;
+  failPromotion(outboxId: number, errorMessage: string, nowMs?: number, leaseOwner?: string): void;
   listOutbox(): OutboxRecord[];
   getArtifactFile(runId: string, kind: ArtifactKind): ArtifactFile | null;
 
@@ -837,6 +864,7 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
         verification_status = 'pending', verification_exit_code = NULL,
         verification_duration_ms = NULL, verification_stdout = NULL, verification_stderr = NULL,
         verification_stdout_truncated = 0, verification_stderr_truncated = 0, verification_timed_out = 0,
+        candidate_digest = NULL,
         integrity_report_json = NULL, integrity_digest = NULL, integrity_counts_json = NULL,
         approval_required = NULL, error_code = NULL, error_message = NULL, finished_at = NULL
        WHERE id = ?`,
@@ -885,9 +913,17 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       const timestamp = nowIso(now);
       const id = createId('repo');
       return transaction((emit) => {
-        statement(
-          'INSERT INTO repositories (id, path, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        const inserted = statement(
+          `INSERT INTO repositories (id, path, name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO NOTHING`,
         ).run(id, path, name, timestamp, timestamp);
+        if (Number(inserted.changes) === 0) {
+          const row = statement(`${REPOSITORY_SELECT} WHERE r.path = ?`).get(path);
+          if (row === undefined) {
+            throw new StoreError('INSERT_FAILED', 'Repository insert failed');
+          }
+          return { repo: mapRepository(row), created: false };
+        }
         emit('repository.created', { repoId: id, name });
         const row = statement(`${REPOSITORY_SELECT} WHERE r.id = ?`).get(id);
         if (row === undefined) {
@@ -983,14 +1019,37 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
         'SELECT path, kind, mode, size, sha256, meta_json FROM baseline_files WHERE baseline_id = ? ORDER BY path ASC',
       )
         .all(id)
-        .map((row) => ({
-          path: requireString(row, 'path'),
-          kind: requireString(row, 'kind') as FileKind,
-          mode: requireString(row, 'mode'),
-          size: requireNumber(row, 'size'),
-          sha256: requireString(row, 'sha256'),
-          meta: parseStoredFileMeta(optionalString(row, 'meta_json')),
-        }));
+        .map((row) => {
+          const path = requireString(row, 'path');
+          const kind = requireString(row, 'kind') as FileKind;
+          const mode = requireString(row, 'mode');
+          const rawMeta = optionalString(row, 'meta_json');
+          const meta = parseStoredFileMeta(rawMeta);
+          if (rawMeta !== null && meta === null) {
+            throw new StoreError(
+              'BASELINE_CORRUPT',
+              'Baseline file metadata does not match its stored schema',
+            );
+          }
+          if (
+            meta === null &&
+            mode !== '160000' &&
+            (kind === 'test' || baseName(path) === 'package.json')
+          ) {
+            throw new StoreError(
+              'BASELINE_CORRUPT',
+              'Baseline file metadata is missing for a parsed verification input',
+            );
+          }
+          return {
+            path,
+            kind,
+            mode,
+            size: requireNumber(row, 'size'),
+            sha256: requireString(row, 'sha256'),
+            meta,
+          };
+        });
       const manifest = buildManifest(files);
       if (manifest.digest !== expectedDigest) {
         throw new StoreError(
@@ -1243,9 +1302,9 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
               `UPDATE runs SET status = 'queued', stage = 'queued', lease_owner = NULL, lease_expires_at = NULL,
                  verification_status = 'pending', verification_exit_code = NULL, verification_duration_ms = NULL,
                  verification_stdout = NULL, verification_stderr = NULL, verification_stdout_truncated = 0,
-                 verification_stderr_truncated = 0, verification_timed_out = 0, integrity_report_json = NULL,
-                 integrity_digest = NULL, integrity_counts_json = NULL, approval_required = NULL,
-                 error_code = NULL, error_message = NULL, finished_at = NULL
+                 verification_stderr_truncated = 0, verification_timed_out = 0, candidate_digest = NULL,
+                 integrity_report_json = NULL, integrity_digest = NULL, integrity_counts_json = NULL,
+                 approval_required = NULL, error_code = NULL, error_message = NULL, finished_at = NULL
                WHERE id = ?`,
             ).run(runId);
             emit('run.updated', {
@@ -1705,13 +1764,97 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       });
     },
 
-    completePromotion(runId, outboxId, artifacts, result, nowMs = Date.now()): RunSummary | null {
+    claimPromotion(
+      outboxId: number,
+      owner: string,
+      leaseTtlMs: number,
+      nowMs = Date.now(),
+    ): PromotionClaim {
+      const now = new Date(nowMs).toISOString();
+      const expiresAt = new Date(nowMs + Math.max(1000, leaseTtlMs)).toISOString();
+      return transaction(() => {
+        const row = statement(
+          'SELECT run_id, status, lease_owner, lease_expires_at FROM outbox WHERE id = ?',
+        ).get(outboxId);
+        if (row === undefined) {
+          return { claimed: false, status: 'missing', runId: null };
+        }
+        const runId = requireString(row, 'run_id');
+        const statusValue = requireString(row, 'status');
+        const status =
+          statusValue === 'applied'
+            ? 'applied'
+            : statusValue === 'failed'
+              ? 'failed'
+              : statusValue === 'processing'
+                ? 'processing'
+                : 'pending';
+        if (status === 'applied') {
+          return { claimed: false, status, runId };
+        }
+        const leaseOwner = optionalString(row, 'lease_owner');
+        const leaseExpiresAt = optionalString(row, 'lease_expires_at');
+        if (
+          status === 'processing' &&
+          leaseOwner !== null &&
+          leaseExpiresAt !== null &&
+          leaseExpiresAt > now
+        ) {
+          return { claimed: false, status, runId };
+        }
+        const updated = statement(
+          `UPDATE outbox SET status = 'processing', lease_owner = ?, lease_expires_at = ?
+           WHERE id = ? AND status != 'applied'`,
+        ).run(owner, expiresAt, outboxId);
+        if (Number(updated.changes) === 0) {
+          return { claimed: false, status: 'applied', runId };
+        }
+        return { claimed: true, status: 'processing', runId };
+      });
+    },
+
+    renewPromotionLease(outboxId: number, owner: string, expiresAt: string): boolean {
+      const result = statement(
+        `UPDATE outbox SET lease_expires_at = ?
+         WHERE id = ? AND status = 'processing' AND lease_owner = ?`,
+      ).run(expiresAt, outboxId, owner);
+      return Number(result.changes) > 0;
+    },
+
+    releasePromotionLease(outboxId: number, expectedOwner: string | null): boolean {
+      const result =
+        expectedOwner === null
+          ? statement(
+              `UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL
+               WHERE id = ? AND status = 'processing' AND lease_owner IS NULL`,
+            ).run(outboxId)
+          : statement(
+              `UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL
+               WHERE id = ? AND status = 'processing' AND lease_owner = ?`,
+            ).run(outboxId, expectedOwner);
+      return Number(result.changes) > 0;
+    },
+
+    completePromotion(
+      runId,
+      outboxId,
+      artifacts,
+      result,
+      nowMs = Date.now(),
+      leaseOwner?: string,
+    ): RunSummary | null {
       const now = new Date(nowMs).toISOString();
       return transaction((emit) => {
-        const outboxRow = statement('SELECT id, run_id, effect_type FROM outbox WHERE id = ?').get(
-          outboxId,
-        );
+        const outboxRow = statement(
+          'SELECT id, run_id, effect_type, status, lease_owner FROM outbox WHERE id = ?',
+        ).get(outboxId);
         if (outboxRow === undefined || requireString(outboxRow, 'run_id') !== runId) {
+          return null;
+        }
+        if (requireString(outboxRow, 'status') === 'applied') {
+          return getRunSummaryInternal(runId);
+        }
+        if (leaseOwner !== undefined && optionalString(outboxRow, 'lease_owner') !== leaseOwner) {
           return null;
         }
         const runRow = statement(
@@ -1723,10 +1866,21 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
         if (toRunStatus(requireString(runRow, 'status')) !== 'approved') {
           return null;
         }
-        statement(
-          `UPDATE outbox SET status = 'applied', attempts = attempts + 1, result_json = ?,
-             last_error = NULL, applied_at = ? WHERE id = ?`,
-        ).run(JSON.stringify(result), now, outboxId);
+        const updateSql =
+          leaseOwner === undefined
+            ? `UPDATE outbox SET status = 'applied', attempts = attempts + 1, result_json = ?,
+                 last_error = NULL, applied_at = ?, lease_owner = NULL, lease_expires_at = NULL
+               WHERE id = ? AND status != 'applied'`
+            : `UPDATE outbox SET status = 'applied', attempts = attempts + 1, result_json = ?,
+                 last_error = NULL, applied_at = ?, lease_owner = NULL, lease_expires_at = NULL
+               WHERE id = ? AND status != 'applied' AND lease_owner = ?`;
+        const updated =
+          leaseOwner === undefined
+            ? statement(updateSql).run(JSON.stringify(result), now, outboxId)
+            : statement(updateSql).run(JSON.stringify(result), now, outboxId, leaseOwner);
+        if (Number(updated.changes) === 0) {
+          return getRunSummaryInternal(runId);
+        }
         for (const artifact of artifacts) {
           statement(
             `INSERT INTO artifacts (run_id, kind, filename, path, bytes, sha256, created_at)
@@ -1773,15 +1927,32 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       });
     },
 
-    failPromotion(outboxId, errorMessage, _nowMs = Date.now()): void {
+    failPromotion(outboxId, errorMessage, _nowMs = Date.now(), leaseOwner?: string): void {
       transaction((emit) => {
-        const row = statement('SELECT run_id FROM outbox WHERE id = ?').get(outboxId);
-        statement(
-          "UPDATE outbox SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?",
-        ).run(errorMessage.slice(0, 500), outboxId);
-        if (row !== undefined) {
-          emit('run.promotion_failed', { runId: requireString(row, 'run_id'), outboxId });
+        const row = statement('SELECT run_id, status, lease_owner FROM outbox WHERE id = ?').get(
+          outboxId,
+        );
+        if (row === undefined || requireString(row, 'status') === 'applied') {
+          return;
         }
+        if (leaseOwner !== undefined && optionalString(row, 'lease_owner') !== leaseOwner) {
+          return;
+        }
+        const updateSql =
+          leaseOwner === undefined
+            ? `UPDATE outbox SET status = 'failed', attempts = attempts + 1, last_error = ?,
+                 lease_owner = NULL, lease_expires_at = NULL WHERE id = ? AND status != 'applied'`
+            : `UPDATE outbox SET status = 'failed', attempts = attempts + 1, last_error = ?,
+                 lease_owner = NULL, lease_expires_at = NULL
+               WHERE id = ? AND status != 'applied' AND lease_owner = ?`;
+        const updated =
+          leaseOwner === undefined
+            ? statement(updateSql).run(errorMessage.slice(0, 500), outboxId)
+            : statement(updateSql).run(errorMessage.slice(0, 500), outboxId, leaseOwner);
+        if (Number(updated.changes) === 0) {
+          return;
+        }
+        emit('run.promotion_failed', { runId: requireString(row, 'run_id'), outboxId });
       });
     },
 
