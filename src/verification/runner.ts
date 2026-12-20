@@ -391,7 +391,6 @@ export async function runVerification(
         }
         child.stdout?.destroy();
         child.stderr?.destroy();
-        child.removeAllListeners();
         child.unref();
         settle(null, null);
       }, 250);
