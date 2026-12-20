@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,6 +38,10 @@ describe('suggestVerifyCommand', () => {
         `{"scripts":{"test":"${'x'.repeat(600 * 1024)}"}}`,
         'utf8',
       );
+      expect(await suggestVerifyCommand(root)).toBe('');
+
+      await fs.rm(join(root, 'package.json'));
+      execFileSync('mkfifo', [join(root, 'package.json')]);
       expect(await suggestVerifyCommand(root)).toBe('');
     } finally {
       await fs.rm(base, { recursive: true, force: true });

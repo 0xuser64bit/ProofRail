@@ -15,7 +15,10 @@ async function exists(path: string): Promise<boolean> {
 
 async function readRegularPackageJson(path: string): Promise<string | null> {
   try {
-    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
     try {
       const stats = await handle.stat();
       if (!stats.isFile() || stats.size > MAX_PACKAGE_JSON_BYTES) {
