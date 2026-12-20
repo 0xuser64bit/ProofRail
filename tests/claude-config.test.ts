@@ -76,12 +76,13 @@ function runFormatHook(filePath: string, cwd: string): SpawnSyncReturns<string> 
 }
 
 describe('CLAUDE.md', () => {
-  it('stays concise and names the foundation scope', () => {
+  it('stays concise and names the implemented product scope', () => {
     const content = readText('CLAUDE.md');
     const lineCount = content.trimEnd().split('\n').length;
 
     expect(lineCount).toBeLessThan(200);
-    expect(content).toContain('engineering foundation only');
+    expect(content).toContain('local control-plane slice');
+    expect(content).toContain('fails closed');
     expect(content).toContain('Do not add co-author trailers.');
   });
 });

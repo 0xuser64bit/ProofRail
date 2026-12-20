@@ -1,58 +1,74 @@
 # Architecture overview
 
-This document describes two things separately:
+## 1. Implemented local control-plane slice (v0.2.0)
 
-1. **What exists today** in the engineering foundation.
-2. **Intended product boundaries** that are documented for future work but are **not implemented**.
-
-The foundation is intentionally small. Product capabilities described in future tense should not be mistaken for code, interfaces or infrastructure in this repository.
-
-## 1. Implemented foundation
-
-The repository is a single private package (`proofrail`) on Node.js 26 Active LTS with pnpm 12. It is an ESM TypeScript application. There is no HTTP server, database, queue, agent runtime, external API client or product workflow yet.
+The repository is a single private package (`proofrail`) on Node.js 26 Active LTS with pnpm 12.
+It runs locally with no paid services or network dependencies.
 
 ### Module map
 
 ```text
 src/
-  main.ts          Process entry point: calls runCli() and sets the exit code.
-  cli.ts           Argument parsing, configuration loading, logger construction,
-                   application composition and top-level error handling.
-  app.ts           createApplication({ logger }) — the run-once application shell.
-  app-info.ts      Application name and version constants (verified against package.json).
-  config/
-    env.ts         loadConfig(env) and ConfigurationError (Zod schema at the boundary).
-  logging/
-    logger.ts      createLogger(settings, destination?) — structured Pino JSON logger.
+  main.ts              Process entry: sets exitCode from runCli().
+  cli.ts               Composition root: command parsing, serve lifecycle, JSON/human output.
+  runtime.ts           Wires SQLite store, run processor, HTTP/SSE server; start/close.
+  app-info.ts          Application name/version constants (verified against package.json).
+  config/env.ts        Leaf: loadConfig(env), ConfigurationError (Zod boundary, no value echo).
+  logging/logger.ts    Leaf: createLogger(settings, destination) Pino JSON + redaction.
+  domain/
+    files.ts           File classification, safe relative paths, private credential exclusions.
+    git.ts             Git plumbing, ref validation, tree listing, streaming blob reader.
+    manifest.ts        Baseline/candidate manifests, snapshots, materialization, digests.
+    test-parser.ts     Test titles/assertions/skips/directives, package script extraction.
+    policy.ts          Versioned deterministic rulebook (19 rules, categories/severities).
+    integrity.ts       Baseline-vs-candidate analysis, findings, counts, report digest.
+    repo-inspect.ts    Suggested verification command from repository metadata.
+  storage/
+    database.ts        node:sqlite schema v1 migrations, owner-only store dir/file.
+    store.ts           Typed store: repos, baselines/files, runs/steps, evidence, approvals,
+                       outbox, artifacts, event log; leases, fencing, recovery transactions.
+  verification/
+    sandbox.ts         Backend detection (sandbox-exec/bwrap/none), profiles/invocations, env.
+    runner.ts          Timeout/abort/output-bounded execution, redaction, tool versions.
+  workflow/
+    processor.ts       Durable worker: claim/lease/heartbeat/recovery, steps, cancellation.
+    promotion.ts       Idempotent draft bundle artifacts + outbox processing.
+  server/
+    server.ts          HTTP routes, SSE hub, artifact serving with digest checks.
+    http.ts            JSON/bodies/ETag/gzip/br/security headers/errors/origin checks.
+    validation.ts      Strict Zod schemas for API inputs/query params.
+    static.ts          In-memory static asset map with ETag/compression and CSP-safe serving.
+  ui/                  Framework-free dashboard: index.html, styles.css, theme.js, core.js, app.js.
 ```
 
 ### Dependency direction
 
-```text
-main.ts
-  └── cli.ts
-        ├── app-info.ts
-        ├── config/env.ts        (leaf; no knowledge of logging or CLI)
-        ├── logging/logger.ts    (leaf; receives primitive logger settings)
-        ├── app.ts               (depends only on an injected Pino Logger type)
-        └── composes the application and owns process concerns
-```
+- `config/env.ts` and `logging/logger.ts` are leaves.
+- `domain/*` is pure-ish domain logic (Node built-ins + git subprocesses + filesystem scanning); it
+  does not import storage, server, workflow or UI.
+- `storage/*` imports domain types; `verification/*` is independent; `workflow/*` composes domain,
+  storage and verification; `server/*` composes storage, workflow promotion and static assets.
+- `runtime.ts` is the application composition root; `cli.ts` is the process edge. Only `cli.ts`
+  reads `process.env` and writes process streams (plus `main.ts` exit code assignment).
+- Modules use `.ts` relative imports so Node executes TypeScript sources directly; `tsc` rewrites
+  imports to `.js` in `dist/` and `scripts/copy-ui.mjs` copies UI assets to `dist/ui/`.
+- `src/app.ts`/`src/app.test.ts` (run-once foundation shell) were removed when the CLI became the
+  product composition root.
 
-Rules:
+### Runtime behavior
 
-- `config/env.ts` and `logging/logger.ts` are leaf modules. They do not import the CLI or application.
-- `app.ts` receives its logger through dependency injection. It does not read `process.env`, write to stdout, or construct its own logger.
-- `cli.ts` is the composition root: it loads and validates configuration, creates the logger, creates the application and maps outcomes to process exit codes. Process-level writes and exit codes stay at this edge.
-- `main.ts` stays a two-line entry point so the CLI can be tested as a process without hidden top-level behavior.
-- Modules use explicit `.ts` relative import specifiers so Node can execute TypeScript sources directly; the production build rewrites them to `.js` in `dist/`.
-
-### Runtime behavior of the shell
-
-- `proofrail` (no arguments) validates environment configuration, creates a structured logger, runs the application shell once, logs `application.started` and `application.stopped`, and exits `0`.
-- `--help`/`-h` prints usage and exits `0`; `--version`/`-v` prints `proofrail 0.1.0` and exits `0`. Both work without valid runtime configuration so help and version remain accessible in broken environments.
-- Unknown arguments print usage to stderr and exit `2`.
-- Invalid configuration prints the offending variable names and schema messages to stderr and exits `1` without starting the application or echoing supplied values.
-- An unexpected failure inside `application.run()` is logged as `application.failed` with error details and exits `1`.
+- `proofrail` with no arguments prints usage and exits `0`; `--help`/`-h`/`help` and
+  `--version`/`-v` work without valid configuration.
+- Unknown commands/options exit `2` with command usage; invalid configuration exits `1` with
+  variable names and schema messages only (never supplied values).
+- `proofrail serve` starts the HTTP server (default `127.0.0.1:4319`) and durable run processor,
+  recovers pending promotions, and shuts down gracefully on SIGINT/SIGTERM (exit `0`).
+- `proofrail verify` runs a processor in-process, enqueues a run, waits for completion, and exits
+  `0` (passed), `3` (needs_review), or `1` (failed/cancelled/error). Logs go to stderr so `--json`
+  stdout stays pure.
+- `proofrail baseline capture` resolves a git ref to a commit and captures the immutable manifest.
+- `proofrail review` records append-only human decisions (note required for `needs_review`);
+  `promote` generates the idempotent local draft bundle.
 
 ### Configuration
 
@@ -60,82 +76,95 @@ Rules:
 | --------------------- | ------------------------------------------------------------ | ------------- |
 | `PROOFRAIL_ENV`       | `development`, `test`, `production`                          | `development` |
 | `PROOFRAIL_LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` | `info`        |
+| `PROOFRAIL_STORE_DIR` | Non-empty path (max 4096 chars, no NUL)                      | `.proofrail`  |
+| `PROOFRAIL_HOST`      | Hostname or IP address                                       | `127.0.0.1`   |
+| `PROOFRAIL_PORT`      | Integer 1–65535                                              | `4319`        |
 
-Configuration parsing is strict at the application boundary: invalid values fail closed, defaults are explicit in code, and unrelated environment variables are ignored. There are no secrets in the foundation's configuration and no `.env` auto-loader dependency. Future secret-bearing configuration must be added only with an explicit schema, redaction rules, tests and a threat-model update; error output must never echo raw values.
+Strict parsing at the boundary; unknown env vars ignored; CLI `--store`/`--host`/`--port` override
+for commands that accept them. No secret-bearing config exists; future secrets require a dedicated
+schema/redaction review and threat-model update.
 
-### Logging
+### Storage schema (SQLite, WAL, schema v1)
 
-The shell emits single-line JSON to stdout using Pino. Base bindings are `service`, `version`, `environment`; timestamps are ISO-8601; levels are string labels; event names live in the `event` field. Sensitive field names (`password`, `secret`, `token`, `apiKey`, `authorization` at top level and one nested level, plus request authorization/cookie headers) are redacted as defense in depth.
+`repositories`, `baselines`, `baseline_files` (path, kind, mode, size, sha256, parsed metadata),
+`runs` (inputs, candidate binding, status/stage, verification outputs/flags, integrity report and
+digest, lease owner/token/expiry, timestamps, promotion timestamp), `run_steps` (checkpoint/timeline
+status), `run_evidence` (append-only hashed payloads), `run_approvals` (append-only human
+decisions), `outbox` (unique idempotency key, attempts, result/error), `artifacts` (filename, path,
+bytes, sha256), `run_events` (SSE replay log, pruned). Store directory is `0700`; DB/artifact files
+are `0600` on a best-effort basis.
 
-Redaction is a last line of defense, not permission to log secrets. Product code must never put credentials, raw test environments, authorization headers or private key material into log fields or messages.
+### Run state machine
+
+`queued → running (prepare → integrity → verify → finalize) → passed | needs_review | failed |
+cancelled`; `passed | needs_review → approved | rejected` (human decision, requires verification
+passed; note required when `approval_required`); `approved → promoted` (idempotent outbox/artifact
+generation, tracked by `promoted_at`). Retry creates a new queued run with `retry_of` from
+`failed`, `cancelled` or `rejected`. Claims increment `lease_token`; heartbeat renewals and every
+write are fenced on `(status='running', lease_owner, lease_token)`. Startup/periodic recovery
+requeues expired leases, dead owner PIDs (parsed from default `proofrail:<pid>:<nonce>` owner ids)
+or unparseable owner leases; graceful stop releases active runs back to `queued`.
+
+### HTTP API summary
+
+- `GET /api/health`, `GET /api/overview`, `GET /api/policy` (health no-store; overview/policy ETag)
+- `GET|POST /api/repos`, `GET /api/repos/:id`, `POST /api/repos/:id/baselines`
+- `GET /api/baselines`, `GET /api/baselines/:id`, `GET /api/baselines/:id/files?q=&kind=&limit=&offset=`
+- `GET|POST /api/runs`, `GET /api/runs/:id`, `GET /api/runs?status=&repoId=&limit=&offset=`
+- `POST /api/runs/:id/cancel|retry|approval|promote`
+- `GET /api/runs/:id/artifacts/:kind` (`draft-pr`, `evidence`, `patch`; digest-verified, compressed)
+- `GET /api/events` (SSE with `Last-Event-ID`/`lastEventId` replay and cross-process store polling)
+- `GET /` and `/assets/*` (in-memory ETag/compressed static UI; strict CSP/security headers)
+
+### Verification and test integrity
+
+Baselines capture git trees without invoking the shell: `git ls-tree -z` plus a streaming
+`git cat-file --batch` reader computes SHA-256 for every tracked file, skipping local private/secret
+files (`.env*` except examples, `.npmrc`, `.netrc`, `.ssh`, `.aws`, `.proofrail`, etc.). Test files
+store sorted test titles, assertion counts, skip/focus counts and line counts; package.json stores
+scripts. Working-tree candidates copy the git file list plus root `node_modules` into a temp
+workspace (never `.git` or local private files); git-ref candidates materialize blobs directly
+(no tar/export-ignore surprises). The same parser/classifier applies to both sides so differences
+are deterministic. The policy marks any existing test file modification/deletion, removed test
+case, added skip/focus, lowered assertion count, or protected config/CI/gate/fixture change as
+approval-requiring; findings carry stable rule ids, severity, evidence and a run report digest.
+
+Execution occurs in a fresh temp base directory resolved to real paths:
+`sandbox-exec` profile (macOS) denies network, writes outside run dir, reads of host home/sensitive
+paths; `bwrap` (Linux) uses namespaces + minimal read-only binds + private network + cleared env.
+Environment is rebuilt from scratch (no inherited secrets), output is capped/redacted, timeouts and
+cancellation kill the process group, and missing confinement returns `SANDBOX_UNAVAILABLE`.
+
+### Promotion/evidence
+
+Draft bundles are written atomically under `<store>/artifacts/<runId>/`: `draft-pr.md` (summary,
+findings, verification output, human decision, never-merge notice), `evidence.json`
+(`proofrail.evidence.v1`: run/baseline/candidate/integrity/approvals/evidence/steps), and
+`candidate.patch` (bounded, includes untracked working-tree files; generated with `git diff`).
+Completion records artifact sha256/bytes, outbox result and a `draft_bundle` evidence row in one
+transaction; repeated calls return the existing artifacts without rewriting.
 
 ### Testing and quality gates
 
-- Vitest runs unit tests colocated under `src/**/*.test.ts` and process-level CLI tests under `tests/**/*.test.ts`.
-- CLI integration tests spawn `node src/main.ts` with a controlled environment, asserting exit codes, stdout/stderr separation, JSON log structure, redaction and fail-safe config errors.
-- `pnpm check` runs Prettier check, ESLint with type-aware strict rules, `tsc --noEmit`, Vitest, and the production `tsc` build.
-- Production build output lives in `dist/` and is gitignored. `pnpm start` runs the built shell with source maps.
+- Vitest: unit tests beside modules under `src/**/*.test.ts`; process-level CLI tests under
+  `tests/**/*.test.ts`; repository contract tests for Claude config/CI.
+- Playwright (`pnpm test:e2e`): real browser flows against a harness server using the real runtime,
+  store, integrity engine, workspace snapshots, SSE and UI with a deterministic verification-command
+  double; Axe accessibility scans in light/dark themes and dialog states.
+- `pnpm check` runs Prettier check, ESLint (zero warnings), TypeScript 7 typecheck for app/tests and
+  `tsconfig.e2e.json`, Vitest, production build (with UI copy), and `pnpm smoke:build` serving dist.
 
-### Repository-level safeguards in the foundation
+## 2. Future external integrations (not implemented)
 
-- `.gitignore` excludes build output, dependencies, local `.env` files (except the non-secret `.env.example`), personal Claude Code settings and local memory.
-- Claude Code project configuration is versioned under `.claude/` with conservative permissions, read-only specialist reviewers, path-scoped rules, a review skill and a deterministic formatting hook. No MCP server is configured.
-- GitHub Actions runs the same verification commands as `pnpm check` using a read-only `GITHUB_TOKEN` and SHA-pinned actions. Dependabot proposes dependency and action updates as pull requests for human review.
-- Security invariants and the threat model constrain future work; repository contract tests guard structure and settings that can be checked cheaply.
+The following conceptual boundaries remain **not implemented** and must not receive placeholder
+adapters or speculative configuration without a dedicated slice, ADR and threat-model update:
 
-## 2. Intended product boundaries (not implemented)
+- Failed CI ingestion from GitHub (webhooks/API/monitoring) and draft PR creation/comments.
+- Omega durable orchestration for autonomous repair runs (this slice uses its own SQLite workflow,
+  leases, fencing and outbox for local verification; it is not Omega).
+- Tirion/Claude worker execution and subscription-auth verification.
+- SonarQube/Vortex integration (requires separate paid entitlement; must remain protected input and
+  fail closed when unavailable).
 
-The following is a conceptual map of the future system. It intentionally avoids TypeScript interfaces, folders, packages or configuration variables until those capabilities are designed and implemented in dedicated slices.
-
-```text
-Failed CI run (GitHub)
-        │
-        ▼
-Proofrail control plane + Omega orchestration
-  - trusted baseline capture
-  - durable workflow state / checkpoints
-  - idempotent external side-effect coordination
-        │
-        ▼
-Isolated worker environment (Tirion headless)
-  - untrusted repository code
-  - no host credentials or production secrets
-  - constrained network and filesystem
-        │
-        ▼
-Independent verification (outside the worker)
-  - preserved trusted tests / deterministic integrity checks
-  - build and test execution
-  - SonarQube quality gate / Vortex analysis where available
-        │
-        ▼
-Evidence assembly + draft pull request (GitHub)
-        │
-        ▼
-Human review and merge decision
-```
-
-Responsibilities and trust assumptions for each future boundary:
-
-| Future boundary                   | Responsibility                                                                                                                                                                       | Trust posture and constraints                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Control plane / orchestration** | Owns workflow state, schedules work, assembles evidence and coordinates external writes. Likely built around Omega durable runs with persistent stores and explicit recovery policy. | Trusted Proofrail code, but least privilege for external credentials. Must survive crashes without duplicating side effects. Never lets a worker's self-report count as independent verification.     |
-| **Coding worker (Tirion)**        | Investigates failure and proposes/executes a code repair inside an isolated copy of the target repository via a supported headless interface.                                        | Runs untrusted repository code. Treat as compromised-by-default: no long-lived secrets, constrained network, resource/time/cost limits, auditable exit classification and transcript.                 |
-| **Verification**                  | Independently checks the trusted baseline, test integrity, build/tests, and SonarQube/Vortex quality and security findings.                                                          | Must run outside the worker's control, using protected baseline and gate definitions. Verification inputs are not silently mutable by the repair agent. Fail closed on missing baseline or gate data. |
-| **Evidence / GitHub boundary**    | Captures reproducible records (commits, commands, tool versions, exit codes, gate results) and writes draft pull requests or comments with idempotency.                              | Credentials stay in the control plane, never in the worker. External writes are idempotent and draft-only; no auto-merge or auto-approval.                                                            |
-| **Human reviewer**                | Reviews the draft PR, evidence and deviations, then decides whether to merge.                                                                                                        | Final authority. Proofrail can reduce review effort but cannot replace approval.                                                                                                                      |
-
-Exact module boundaries, storage engines, schemas, APIs and package splits are intentionally **not** defined yet. The repository remains a single package until a concrete product requirement and an accepted ADR justify more structure.
-
-## 3. Architectural principles for future work
-
-1. **Explicit boundaries, small pieces.** Add a module when a product capability exists, with a clear owner and dependency direction. Prefer function arguments for dependencies and composition at the edge over speculative interfaces, generic frameworks or premature monorepos.
-2. **Fail closed on trust decisions.** Missing baselines, unavailable quality gates, ambiguous authentication modes, sandbox escape or unverifiable evidence must block promotion, not downgrade silently to "probably fine".
-3. **Keep verification independent.** The worker cannot be the final judge of whether verification was preserved. Integrity checks, test execution and quality gates must be orchestrated outside the worker's trust domain.
-4. **At-least-once execution needs idempotent effects.** Durable workflows will retry. External side effects need idempotency keys, deduplication or transactional outbox patterns; durable checkpoints alone do not prevent duplicate PRs/comments/pushes.
-5. **Secrets never enter the untrusted zone.** The worker receives only scoped, ephemeral capabilities (or none). Control-plane credentials remain outside the sandbox and out of logs/artifacts.
-6. **Draft-only, human-approved output.** Any GitHub write path is designed for draft PRs and human approval. Automation must not approve or merge its own work.
-7. **Evidence over summaries.** Gates consume structured, reproducible evidence (commit IDs, commands, exit codes, tool versions, hashes/artifact references), not free-form agent confidence.
-8. **Record consequential decisions.** New external dependencies, trust boundaries, persistence choices, provider/auth routes or delivery mechanisms get an ADR in `docs/architecture/decisions/` and a threat-model update.
-9. **Spend no money silently.** No paid API, hosting or subscription is enabled by default. Subscription-backed execution must be verified and clearly separated from metered API billing.
-10. **Stay within scope.** Foundation work does not add placeholder product code. Product slices begin only after the foundation is accepted and state which invariant and threat-model concerns they address.
+The existing `src/domain/integrity.ts`, evidence store, approval ledger and outbox are designed to
+remain deterministic, independent verification components when those integrations are added.

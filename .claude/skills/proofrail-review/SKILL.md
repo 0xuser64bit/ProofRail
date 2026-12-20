@@ -19,7 +19,7 @@ Run an evidence-driven, read-only review of the requested change. You report fin
    - For designs without code, identify every module, boundary, external effect and credential the proposal would introduce.
 3. Establish the verification evidence that actually exists: commands run, commit SHA, exit codes, tool versions, CI/check outputs. Do not claim a command passed because it looks likely; if evidence is missing, mark the claim **not verified** and name the exact command or artifact required.
 4. Check basic change hygiene:
-   - The change stays inside its stated scope; foundation work must not smuggle in product features, placeholder abstractions or speculative env vars.
+   - The change stays inside its stated scope; local-slice work must not smuggle in external integration placeholders, speculative env vars or paid-service assumptions.
    - Commits use Conventional Commits and contain no co-author trailers; review diffs are reviewable in size and unrelated changes are not mixed in.
    - Docs/ADRs/rules are updated when behavior, boundaries, configuration or threats change.
 
@@ -39,7 +39,7 @@ For each area record `PASS`, `FAIL` or `N/A — reason`. Do not skip an area sil
 - Search the diff and new docs/configs for credentials, tokens, API keys, private keys, cookies, `.env*` files, personal settings or secret-like fixtures. Confirm `.gitignore` coverage remains intact.
 - Check logging and errors: no raw environments, authorization headers, request bodies, secrets or unredacted personal data; `ConfigurationError` names variables and schema shape, never values. Redaction is defense in depth, not justification for unsafe logging.
 - Check input handling: untrusted data is validated at boundaries (Zod or explicit checks), shell/argument interpolation is avoided, paths are contained and symlink-aware where relevant, and dependencies/actions are necessary and pinned.
-- Verify least privilege in CI and scripts: read-only workflow tokens unless a reviewed job truly needs more, no secrets in foundation workflows, no `pull_request_target`/privileged `workflow_run` executing untrusted code, SHA-pinned actions, `persist-credentials: false`.
+- Verify least privilege in CI and scripts: read-only workflow tokens unless a reviewed job truly needs more, no secrets in ordinary CI workflows, no `pull_request_target`/privileged `workflow_run` executing untrusted code, SHA-pinned actions, `persist-credentials: false`.
 - Verify Claude configuration changes keep conservative defaults: no bypass/auto defaults, no blanket allow rules, keep outside-working-directory blocks and `.env*` denies, read-only subagents without shell/write/MCP access, deterministic hooks without network/secret access, and no credentials in project config.
 - Verify subscription auth (Claude Pro through supported Claude Code sign-in) is kept separate from metered Anthropic API billing and no paid service is silently enabled.
 

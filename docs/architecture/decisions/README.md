@@ -31,3 +31,4 @@ Rules:
 | [0005](0005-versioned-ai-native-repository-context.md)           | Versioned, least-privilege AI-native repository context                                     | Accepted | 2026-12-17 |
 | [0006](0006-defer-product-integrations-and-subscription-auth.md) | Defer product integrations and separate subscription auth from metered API billing          | Accepted | 2026-12-17 |
 | [0007](0007-verify-in-ci-with-pinned-actions.md)                 | Verify every change in GitHub Actions with SHA-pinned, least-privilege automation           | Accepted | 2026-12-17 |
+| [0008](0008-local-control-plane-slice.md)                        | Local control-plane slice with SQLite, sandboxed verification and a web ledger              | Accepted | 2026-12-20 |

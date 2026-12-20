@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-17
 
+> Note (2026-12-20): ADR-0008 adds Playwright + Axe browser E2E tests under `tests/e2e/` (`pnpm test:e2e`) alongside Vitest; coverage thresholds remain deferred.
+
 ## Context
 
 - The foundation needs unit tests for configuration, logging and application composition, plus integration tests that exercise the real CLI process boundary (exit codes, stdout/stderr separation, structured logs and configuration failures).

@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-17
 
+> Note (2026-12-20): ADR-0008 adds product config variables; CLI commands log to stderr so `--json` stdout stays pure, while `serve` logs to stdout.
+
 ## Context
 
 - The application shell needs predictable runtime configuration with defaults, explicit accepted values and safe failure behavior. Misconfiguration must stop execution with a clear message rather than silently falling back to unsafe defaults.

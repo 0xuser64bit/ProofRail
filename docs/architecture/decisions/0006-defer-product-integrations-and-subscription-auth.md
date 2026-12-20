@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-17
 
+> Note (2026-12-20): External integrations remain deferred. ADR-0008 implements the local control-plane slice and replaces the run-once shell; references below to the shell describe the original foundation decision.
+
 ## Context
 
 Proofrail will eventually connect several external systems, but none of their product workflows exist yet. Implementing clients, MCP servers, environment variables or placeholder adapters now would freeze assumptions before requirements and security controls are designed.

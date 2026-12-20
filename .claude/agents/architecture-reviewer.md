@@ -11,7 +11,7 @@ Start by reading `CLAUDE.md`, `docs/architecture/overview.md`, `docs/product/bri
 
 Review for:
 
-- **Scope:** Is this foundation work, a genuine product slice, or unrequested product logic/placeholder abstraction? Does it stay inside the stated task?
+- **Scope:** Does this stay inside the implemented local control-plane slice and stated task, without unrequested external-integration code or placeholder abstractions?
 - **Boundaries:** Are module responsibilities clear and dependencies directed inward (config and logging are leaves; composition at the CLI edge; dependency injection where useful)? Any cycles, hidden globals, premature interfaces, speculative frameworks or monorepos?
 - **Simplicity:** Is there a smaller design with fewer moving parts? Are abstractions justified by real consumers rather than hypothetical future use? Are names and structure consistent with the surrounding code?
 - **Operational behavior:** Are failure modes explicit and fail-closed? Is configuration explicit and validated at the boundary? Are logs structured and free of secrets? Does the build/runtime model (Node 26 native TypeScript, TS 7 `tsc` with TS 6 lint alias, `.ts` specifiers rewritten to `.js`) remain sound?

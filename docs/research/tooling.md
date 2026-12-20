@@ -1,7 +1,7 @@
 # Tooling research
 
 - **Checked:** 2026-12-16 IST (pre-competition research), refreshed during implementation on 2026-12-17 IST.
-- **Scope:** decisions needed for the Proofrail engineering foundation. Product integrations are deliberately not implemented; unresolved integration questions are listed at the end.
+- **Scope:** decisions for the Proofrail engineering foundation and local control-plane slice. External product integrations remain deliberately not implemented; unresolved integration questions are listed at the end.
 
 ## Runtime and package management
 
@@ -18,7 +18,7 @@
 - The TypeScript team documents a side-by-side compatibility approach: keep a TypeScript 6 package available to tools such as typescript-eslint, and install TypeScript 7 under a separate alias for the `tsc` binary. Sources: [TypeScript 7.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/), [@typescript/typescript6](https://www.npmjs.com/package/@typescript/typescript6).
 - **Applied here:** `typescript-native` is aliased to `typescript@7.0.2` and supplies `tsc`; `typescript` is aliased to `@typescript/typescript6@6.0.2` and supplies the compiler API used by type-aware ESLint. We did **not** name the TS 7 alias `@typescript/native`: typescript-eslint 8.76 declares a peer on that name for a future TypeScript 7.1 range, which produced a false unmet-peer warning for 7.0.2. The TS 7 alias still exposes `tsc` under a clean peer graph. This split is temporary until TypeScript 7.1's API and typescript-eslint support are available.
 - **ESLint 10.17.0**, **@eslint/js 10.0.1**, **typescript-eslint 8.76.0**, **eslint-config-prettier 10.2.0**, **globals 17.15.0**, and **Prettier 3.10.3** were verified on npm. ESLint uses flat config with `defineConfig`, `strictTypeChecked` + `stylisticTypeChecked`, and `projectService`. Source: [typescript-eslint typed linting](https://typescript-eslint.io/getting-started/typed-linting/).
-- **Runtime libraries:** **Zod 4.6.7** for fail-fast configuration parsing and **Pino 10.4.0** for structured JSON logging. **Vitest 5.1.2** supports Node `^22.12 || ^24 || >=26`. Source: [Vitest getting started](https://vitest.dev/guide/).
+- **Runtime libraries:** **Zod 4.6.7** for fail-fast configuration/API parsing and **Pino 10.4.0** for structured JSON logging. **Vitest 5.1.2** supports Node `^22.12 || ^24 || >=26`. Source: [Vitest getting started](https://vitest.dev/guide/). Node 26 built-in `node:sqlite` (DatabaseSync, WAL) powers local persistence without an extra runtime dependency. **@playwright/test 1.66.1** and **@axe-core/playwright 4.14.1** were added as dev dependencies for browser E2E and accessibility verification (Chromium downloaded in CI). SQLite/HTTP/UI use Node built-ins and no web framework.
 
 ## Claude Code project intelligence
 
