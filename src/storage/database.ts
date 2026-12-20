@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -208,14 +208,36 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+function ensureOwnerOnlyStoreDir(storeDir: string): void {
+  let existing: ReturnType<typeof statSync> | null = null;
+  try {
+    existing = statSync(storeDir);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : '';
+    if (code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  if (existing === null) {
+    mkdirSync(storeDir, { recursive: true, mode: 0o700 });
+    try {
+      chmodSync(storeDir, 0o700);
+    } catch {
+      // Not all filesystems support POSIX permissions; the directory still exists.
+    }
+    return;
+  }
+  if (!existing.isDirectory()) {
+    throw new Error('Proofrail store path is not a directory');
+  }
+  if ((existing.mode & 0o077) !== 0) {
+    throw new Error('Proofrail store directory must be owner-only (chmod 700)');
+  }
+}
+
 /** Open (creating if needed) the owner-only SQLite store used by Proofrail. */
 export function openDatabase(storeDir: string): ProofrailDatabase {
-  mkdirSync(storeDir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(storeDir, 0o700);
-  } catch {
-    // Not all filesystems support POSIX permissions; the directory still exists.
-  }
+  ensureOwnerOnlyStoreDir(storeDir);
   const dbPath = join(storeDir, 'proofrail.sqlite');
   const db = new DatabaseSync(dbPath, { timeout: 5000, enableForeignKeyConstraints: true });
   try {

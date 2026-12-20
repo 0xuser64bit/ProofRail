@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildManifest, type ManifestFile } from '../domain/manifest.ts';
 import { createTestDir } from '../../tests/helpers/git-repo.ts';
@@ -58,6 +59,32 @@ function open(): { db: ProofrailDatabase; store: ProofrailStore } {
   const db = openDatabase(storeDir);
   return { db, store: createStore(db.db, db.path) };
 }
+
+describe('store directory permissions', () => {
+  it('creates owner-only stores and refuses to chmod an insecure existing directory', async () => {
+    const base = createTestDir('proofrail-store-perms-');
+    try {
+      const created = join(base, 'created-store');
+      const db = openDatabase(created);
+      try {
+        expect((await fs.stat(created)).mode & 0o777).toBe(0o700);
+      } finally {
+        db.close();
+      }
+
+      const shared = join(base, 'shared-dir');
+      await fs.mkdir(shared, { mode: 0o755 });
+      await fs.chmod(shared, 0o755);
+      expect(() => openDatabase(shared)).toThrow('owner-only');
+      expect((await fs.stat(shared)).mode & 0o777).toBe(0o755);
+      await expect(fs.stat(join(shared, 'proofrail.sqlite'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    } finally {
+      await fs.rm(base, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('store repositories and baselines', () => {
   it('adds repositories idempotently and removes them on store reopen', () => {
