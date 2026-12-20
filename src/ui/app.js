@@ -2776,7 +2776,30 @@ async function populateRunDialogBaselines(dialog, repoId, selectBaselineId = nul
     if (sequence !== baselineLoadSequence || controller.signal.aborted || !dialog.isConnected) {
       return;
     }
-    const items = page.items;
+    let items = page.items;
+    if (selectBaselineId !== null && !items.some((item) => item.id === selectBaselineId)) {
+      try {
+        const detail = await apiCached(`/api/baselines/${encodeURIComponent(selectBaselineId)}`, {
+          signal: controller.signal,
+          cacheMs: 60000,
+        });
+        if (detail.baseline?.repoId === repoId) {
+          items = [detail.baseline, ...items];
+        }
+      } catch (error) {
+        if (
+          isAbortError(error) ||
+          sequence !== baselineLoadSequence ||
+          controller.signal.aborted ||
+          !dialog.isConnected
+        ) {
+          return;
+        }
+      }
+      if (sequence !== baselineLoadSequence || controller.signal.aborted || !dialog.isConnected) {
+        return;
+      }
+    }
     if (items.length === 0) {
       select.innerHTML = '<option value="">No trusted baseline yet</option>';
       note.innerHTML = html`

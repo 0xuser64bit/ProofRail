@@ -891,6 +891,19 @@ test('preselects the baseline being verified and describes advisory findings acc
   expect(firstBaselineId).not.toBe(secondBaselineId);
   const repoName = repo.root.split('/').at(-1) ?? 'repo';
 
+  // Simulate a repository with more baselines than the dialog's first page.
+  const listPattern = `**/api/baselines?repoId=${repoId}&limit=100`;
+  await page.route(listPattern, async (route) => {
+    const response = await route.fetch();
+    const body = await responseJson(response);
+    const items = Array.isArray(body['items']) ? body['items'] : [];
+    const filtered = {
+      ...body,
+      items: items.filter((item) => isObject(item) && item['id'] !== firstBaselineId),
+      total: Math.max(0, Number(body['total']) - 1),
+    };
+    await route.fulfill({ response, json: filtered });
+  });
   await page.goto(`/#/baselines/${firstBaselineId}`);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(
     `Baseline ${firstBaselineId}`,
@@ -904,6 +917,7 @@ test('preselects the baseline being verified and describes advisory findings acc
   await expect(baselineDialog.locator('select[name="baselineId"]')).toHaveValue(firstBaselineId);
   await page.keyboard.press('Escape');
   await expect(baselineDialog).toHaveCount(0);
+  await page.unroute(listPattern);
 
   await page.goto('/#/repos');
   const card = page.locator('.repo-card', { hasText: repoName });
