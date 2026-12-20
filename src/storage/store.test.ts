@@ -395,6 +395,69 @@ describe('store runs, leases, and evidence', () => {
     }
   });
 
+  it('does not recover runs whose lease advanced after a stale snapshot', () => {
+    const { db, store } = open();
+    try {
+      const { repoId, baselineId } = seed(store);
+      const run = createRun(store, repoId, baselineId);
+      const firstClaim = store.claimNextRun('proofrail:99999999:deadbeef', 60_000);
+      if (firstClaim === null) {
+        throw new Error('Expected claim');
+      }
+      const staleSnapshot = store.listRunningRuns();
+      expect(staleSnapshot).toHaveLength(1);
+      expect(staleSnapshot[0]?.leaseToken).toBe(1);
+
+      // Another worker recovers and claims the run before our stale sweep lands.
+      expect(store.recoverRuns({ leases: staleSnapshot })).toEqual([run.id]);
+      const liveOwner = `proofrail:${String(process.pid)}:deadbeef`;
+      const secondClaim = store.claimNextRun(liveOwner, 60_000);
+      expect(secondClaim?.token).toBe(2);
+      expect(store.recoverRuns({ leases: staleSnapshot })).toEqual([]);
+      expect(store.getRunSummary(run.id)?.status).toBe('running');
+      expect(store.listRunningRuns()[0]).toMatchObject({
+        id: run.id,
+        leaseOwner: liveOwner,
+        leaseToken: 2,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('honors cancellation when a running run is released for graceful shutdown', () => {
+    const { db, store } = open();
+    try {
+      const { repoId, baselineId, events } = seed(store);
+      const run = createRun(store, repoId, baselineId);
+      const claimed = store.claimNextRun('worker-a', 60_000);
+      if (claimed === null) {
+        throw new Error('Expected claim');
+      }
+      expect(store.requestCancel(run.id).outcome).toBe('requested');
+      expect(
+        store.releaseRun(
+          run.id,
+          'worker-a',
+          claimed.token,
+          Date.parse('2026-12-20T05:00:00.000Z'),
+        ),
+      ).toBe(true);
+      expect(store.getRunSummary(run.id)).toMatchObject({
+        status: 'cancelled',
+        stage: 'done',
+        verificationStatus: 'cancelled',
+        errorCode: 'CANCELLED',
+        finishedAt: '2026-12-20T05:00:00.000Z',
+      });
+      expect(store.listRunningRuns()).toEqual([]);
+      expect(events.at(-1)).toMatchObject({ type: 'run.finished' });
+      expect(store.releaseRun(run.id, 'worker-a', claimed.token)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
   it('records workflow steps, integrity, verification, evidence, and finish atomically', () => {
     const { db, store } = open();
     try {

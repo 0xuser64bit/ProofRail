@@ -236,25 +236,41 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
     }
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
-    const deadIds: string[] = [];
+    const deadLeases: {
+      id: string;
+      leaseOwner: string | null;
+      leaseToken: number;
+    }[] = [];
     for (const run of store.listRunningRuns()) {
       if (run.leaseOwner === ownerId) {
         continue;
       }
       if (run.leaseOwner === null || run.leaseExpiresAt === null || run.leaseExpiresAt <= nowIso) {
-        deadIds.push(run.id);
+        deadLeases.push({
+          id: run.id,
+          leaseOwner: run.leaseOwner,
+          leaseToken: run.leaseToken,
+        });
         continue;
       }
       const pid = parseOwnerPid(run.leaseOwner);
       if (pid === null) {
-        deadIds.push(run.id);
+        deadLeases.push({
+          id: run.id,
+          leaseOwner: run.leaseOwner,
+          leaseToken: run.leaseToken,
+        });
         continue;
       }
       if (pid !== process.pid && !isProcessAlive(pid)) {
-        deadIds.push(run.id);
+        deadLeases.push({
+          id: run.id,
+          leaseOwner: run.leaseOwner,
+          leaseToken: run.leaseToken,
+        });
       }
     }
-    return deadIds.length === 0 ? [] : store.recoverRuns({ runIds: deadIds, nowMs });
+    return deadLeases.length === 0 ? [] : store.recoverRuns({ leases: deadLeases, nowMs });
   }
 
   async function executeRun(run: ClaimedRun, token: number): Promise<void> {
@@ -273,15 +289,24 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
       }
     });
     const heartbeat = setInterval(() => {
-      const renewed = store.renewLease(
-        run.id,
-        ownerId,
-        token,
-        new Date(Date.now() + leaseTtlMs).toISOString(),
-      );
-      if (!renewed) {
+      try {
+        const renewed = store.renewLease(
+          run.id,
+          ownerId,
+          token,
+          new Date(Date.now() + leaseTtlMs).toISOString(),
+        );
+        if (!renewed) {
+          state.fenced = true;
+          controller.abort();
+        }
+      } catch (error) {
         state.fenced = true;
         controller.abort();
+        logger.error(
+          { event: 'run.heartbeat_failed', runId: run.id, err: error },
+          'Lease heartbeat failed; abandoning run for recovery',
+        );
       }
     }, heartbeatIntervalMs);
     heartbeat.unref();

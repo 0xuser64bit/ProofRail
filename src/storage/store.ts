@@ -214,6 +214,7 @@ export interface RunningRunLease {
   readonly id: string;
   readonly repoId: string;
   readonly leaseOwner: string | null;
+  readonly leaseToken: number;
   readonly leaseExpiresAt: string | null;
   readonly cancelRequested: boolean;
 }
@@ -709,6 +710,11 @@ export interface ProofrailStore {
     nowMs?: number;
     allRunning?: boolean;
     runIds?: readonly string[];
+    leases?: readonly {
+      readonly id: string;
+      readonly leaseOwner: string | null;
+      readonly leaseToken: number;
+    }[];
   }): string[];
   releaseRun(runId: string, owner: string, token: number, nowMs?: number): boolean;
   startRunStep(
@@ -767,7 +773,11 @@ export interface ProofrailStore {
     nowMs?: number,
   ): PromotionClaim;
   renewPromotionLease(outboxId: number, owner: string, expiresAt: string): boolean;
-  releasePromotionLease(outboxId: number, expectedOwner: string | null): boolean;
+  releasePromotionLease(
+    outboxId: number,
+    expectedOwner: string | null,
+    expectedExpiresAt: string | null,
+  ): boolean;
   completePromotion(
     runId: string,
     outboxId: number,
@@ -1253,13 +1263,14 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
 
     listRunningRuns(): RunningRunLease[] {
       return statement(
-        "SELECT id, repo_id, lease_owner, lease_expires_at, cancel_requested FROM runs WHERE status = 'running' ORDER BY created_at ASC",
+        "SELECT id, repo_id, lease_owner, lease_token, lease_expires_at, cancel_requested FROM runs WHERE status = 'running' ORDER BY created_at ASC",
       )
         .all()
         .map((row) => ({
           id: requireString(row, 'id'),
           repoId: requireString(row, 'repo_id'),
           leaseOwner: optionalString(row, 'lease_owner'),
+          leaseToken: requireNumber(row, 'lease_token'),
           leaseExpiresAt: optionalString(row, 'lease_expires_at'),
           cancelRequested: requireBoolean(row, 'cancel_requested'),
         }));
@@ -1268,16 +1279,36 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
     recoverRuns(options = {}): string[] {
       const nowMs = options.nowMs ?? Date.now();
       const now = new Date(nowMs).toISOString();
-      const wantedIds = options.runIds === undefined ? null : new Set(options.runIds);
+      const expectedLeases =
+        options.leases === undefined
+          ? null
+          : new Map(options.leases.map((lease) => [lease.id, lease]));
+      const wantedIds =
+        expectedLeases !== null
+          ? new Set(expectedLeases.keys())
+          : options.runIds === undefined
+            ? null
+            : new Set(options.runIds);
       return transaction((emit) => {
         const rows = statement(
-          "SELECT id, repo_id, cancel_requested, lease_expires_at FROM runs WHERE status = 'running' ORDER BY created_at ASC",
+          "SELECT id, repo_id, cancel_requested, lease_owner, lease_token, lease_expires_at FROM runs WHERE status = 'running' ORDER BY created_at ASC",
         ).all();
         const recovered: string[] = [];
         for (const row of rows) {
           const runId = requireString(row, 'id');
           if (wantedIds !== null && !wantedIds.has(runId)) {
             continue;
+          }
+          if (expectedLeases !== null) {
+            const expected = expectedLeases.get(runId);
+            if (
+              expected === undefined ||
+              optionalString(row, 'lease_owner') !== expected.leaseOwner ||
+              requireNumber(row, 'lease_token') !== expected.leaseToken
+            ) {
+              // Another worker reclaimed or advanced this run after our snapshot.
+              continue;
+            }
           }
           if (options.allRunning !== true && wantedIds === null) {
             const expiresAt = optionalString(row, 'lease_expires_at');
@@ -1321,18 +1352,29 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       });
     },
 
-    releaseRun(runId, owner, token, _nowMs = Date.now()): boolean {
+    releaseRun(runId, owner, token, nowMs = Date.now()): boolean {
       return transaction((emit) => {
         const row = statement(
-          "SELECT repo_id FROM runs WHERE id = ? AND status = 'running' AND lease_owner = ? AND lease_token = ?",
+          "SELECT repo_id, cancel_requested FROM runs WHERE id = ? AND status = 'running' AND lease_owner = ? AND lease_token = ?",
         ).get(runId, owner, token);
         if (row === undefined) {
           return false;
         }
+        const repoId = requireString(row, 'repo_id');
         clearDerivedRunFields(runId);
+        if (requireBoolean(row, 'cancel_requested')) {
+          statement(
+            `UPDATE runs SET status = 'cancelled', stage = 'done', finished_at = ?,
+               verification_status = 'cancelled', error_code = 'CANCELLED',
+               error_message = 'Run cancelled while executing'
+             WHERE id = ?`,
+          ).run(new Date(nowMs).toISOString(), runId);
+          emit('run.finished', { runId, repoId, status: 'cancelled' });
+          return true;
+        }
         emit('run.updated', {
           runId,
-          repoId: requireString(row, 'repo_id'),
+          repoId,
           status: 'queued',
           stage: 'queued',
           recovered: true,
@@ -1821,17 +1863,15 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
       return Number(result.changes) > 0;
     },
 
-    releasePromotionLease(outboxId: number, expectedOwner: string | null): boolean {
-      const result =
-        expectedOwner === null
-          ? statement(
-              `UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL
-               WHERE id = ? AND status = 'processing' AND lease_owner IS NULL`,
-            ).run(outboxId)
-          : statement(
-              `UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL
-               WHERE id = ? AND status = 'processing' AND lease_owner = ?`,
-            ).run(outboxId, expectedOwner);
+    releasePromotionLease(
+      outboxId: number,
+      expectedOwner: string | null,
+      expectedExpiresAt: string | null,
+    ): boolean {
+      const result = statement(
+        `UPDATE outbox SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL
+         WHERE id = ? AND status = 'processing' AND lease_owner IS ? AND lease_expires_at IS ?`,
+      ).run(outboxId, expectedOwner, expectedExpiresAt);
       return Number(result.changes) > 0;
     },
 

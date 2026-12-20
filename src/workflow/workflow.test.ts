@@ -808,6 +808,52 @@ describe('idempotent draft bundle promotion', () => {
     ).toHaveLength(1);
   });
 
+  it('does not steal a promotion lease renewed after a stale snapshot', async () => {
+    const run = await runToApproval();
+    const begun = fixture.store.beginPromotion(run.id);
+    if (!begun.ok || begun.outbox === null) {
+      throw new Error('Expected pending outbox');
+    }
+    const ownerA = 'promotion:99999999:deadbeef';
+    const claimed = fixture.store.claimPromotion(
+      begun.outbox.id,
+      ownerA,
+      1000,
+      Date.now() - 5000,
+    );
+    expect(claimed.claimed).toBe(true);
+    const staleOutbox = fixture.store
+      .listOutbox()
+      .find((record) => record.id === begun.outbox?.id);
+    if (staleOutbox === undefined) {
+      throw new Error('Expected stale outbox');
+    }
+    const renewedExpiry = new Date(Date.now() + 60_000).toISOString();
+    expect(fixture.store.renewPromotionLease(begun.outbox.id, ownerA, renewedExpiry)).toBe(true);
+
+    // Simulate promoteRun having observed the expired lease before ownerA renewed it.
+    const racingStore: ProofrailStore = {
+      ...fixture.store,
+      beginPromotion: () => ({ ok: true, alreadyPromoted: false, outbox: staleOutbox }),
+    };
+    const result = await promoteRun({
+      store: racingStore,
+      runId: run.id,
+      artifactsDir: fixture.artifactsDir,
+      waitTimeoutMs: 60,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'PROMOTION_FAILED' });
+    const current = fixture.store
+      .listOutbox()
+      .find((record) => record.id === begun.outbox?.id);
+    expect(current).toMatchObject({
+      status: 'processing',
+      leaseOwner: ownerA,
+      leaseExpiresAt: renewedExpiry,
+    });
+    expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
+  });
+
   it('fails closed for unknown runs and non-approved runs', async () => {
     expect(
       await promoteRun({

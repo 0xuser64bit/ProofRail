@@ -466,6 +466,7 @@ export async function promoteRun(options: {
   readonly store: ProofrailStore;
   readonly runId: string;
   readonly artifactsDir: string;
+  readonly waitTimeoutMs?: number;
 }): Promise<PromotionResult> {
   const { store, runId, artifactsDir } = options;
   const begun = store.beginPromotion(runId);
@@ -495,7 +496,7 @@ export async function promoteRun(options: {
 
   const owner = `promotion:${String(process.pid)}:${randomBytes(6).toString('hex')}`;
   if (outbox.status === 'processing' && isStalePromotion(outbox, new Date().toISOString())) {
-    store.releasePromotionLease(outbox.id, outbox.leaseOwner);
+    store.releasePromotionLease(outbox.id, outbox.leaseOwner, outbox.leaseExpiresAt);
   }
   let claim = store.claimPromotion(outbox.id, owner, PROMOTION_LEASE_TTL_MS);
   if (!claim.claimed) {
@@ -505,7 +506,7 @@ export async function promoteRun(options: {
     if (claim.status === 'missing') {
       return { ok: false, code: 'NOT_FOUND', message: 'Run not found' };
     }
-    const deadline = Date.now() + PROMOTION_WAIT_TIMEOUT_MS;
+    const deadline = Date.now() + (options.waitTimeoutMs ?? PROMOTION_WAIT_TIMEOUT_MS);
     while (!claim.claimed && Date.now() < deadline) {
       await delay(PROMOTION_WAIT_POLL_MS);
       const current = store.getRunSummary(runId);
@@ -616,7 +617,11 @@ export async function processPendingPromotions(options: {
   for (const outbox of options.store.listOutbox()) {
     let ready = outbox.status === 'pending';
     if (outbox.status === 'processing' && isStalePromotion(outbox, nowIso)) {
-      ready = options.store.releasePromotionLease(outbox.id, outbox.leaseOwner);
+      ready = options.store.releasePromotionLease(
+        outbox.id,
+        outbox.leaseOwner,
+        outbox.leaseExpiresAt,
+      );
     }
     if (!ready) {
       continue;
