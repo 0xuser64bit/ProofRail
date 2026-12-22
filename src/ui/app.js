@@ -2433,7 +2433,11 @@ async function renderRoute({ focusMain = false, focusInfo = null } = {}) {
   const viewDef = VIEWS[definition.id];
   main.setAttribute('aria-busy', 'true');
   state.loadingTimer = window.setTimeout(() => {
-    if (state.token === token && state.controller === controller && !controller.signal.aborted) {
+    if (
+      Object.is(state.token, token) &&
+      Object.is(state.controller, controller) &&
+      !controller.signal.aborted
+    ) {
       // Only show a skeleton for genuinely slow loads to avoid flashing on local requests.
       renderHtml(main, skeletonPanel());
       state.lastHtml = main.innerHTML;
@@ -2447,7 +2451,7 @@ async function renderRoute({ focusMain = false, focusInfo = null } = {}) {
       query: route.query,
       route,
     });
-    if (state.token !== token || controller.signal.aborted) {
+    if (!Object.is(state.token, token) || controller.signal.aborted) {
       return;
     }
     clearLoadingTimer();
@@ -2462,7 +2466,7 @@ async function renderRoute({ focusMain = false, focusInfo = null } = {}) {
       focusInfo: appliedFocus,
     });
   } catch (error) {
-    if (isAbortError(error) || state.token !== token) {
+    if (isAbortError(error) || !Object.is(state.token, token)) {
       return;
     }
     clearLoadingTimer();
@@ -2517,8 +2521,8 @@ async function refreshRoute({ silent = true, focusMain = false } = {}) {
       route,
     });
     if (
-      state.token !== token ||
-      state.refreshToken !== refreshToken ||
+      !Object.is(state.token, token) ||
+      !Object.is(state.refreshToken, refreshToken) ||
       controller.signal.aborted ||
       window.location.hash !== routeHash
     ) {
@@ -2530,15 +2534,15 @@ async function refreshRoute({ silent = true, focusMain = false } = {}) {
     const detailsKeys = captureOpenDetails();
     applyViewHtml(fragment, { focusInfo, detailsKeys });
   } catch (error) {
-    if (isAbortError(error) || state.refreshToken !== refreshToken) {
+    if (isAbortError(error) || !Object.is(state.refreshToken, refreshToken)) {
       return;
     }
-    if (error instanceof ApiError && error.status === 404 && state.token === token) {
+    if (error instanceof ApiError && error.status === 404 && Object.is(state.token, token)) {
       // Resource disappeared; re-render to show the not-found state.
       await renderRoute({ focusMain: false });
     }
   } finally {
-    if (state.refreshController === controller) {
+    if (Object.is(state.refreshController, controller)) {
       state.refreshController = null;
     }
   }
@@ -2580,7 +2584,7 @@ function connectEvents() {
   state.eventSource = source;
 
   source.onopen = () => {
-    if (state.eventSource !== source) {
+    if (!Object.is(state.eventSource, source)) {
       return;
     }
     const reconnected = state.hadConnection;
@@ -2593,7 +2597,7 @@ function connectEvents() {
   };
 
   source.onerror = () => {
-    if (state.eventSource !== source) {
+    if (!Object.is(state.eventSource, source)) {
       return;
     }
     if (navigator.onLine === false) {
@@ -2604,7 +2608,7 @@ function connectEvents() {
   };
 
   source.onmessage = (message) => {
-    if (state.eventSource !== source) {
+    if (!Object.is(state.eventSource, source)) {
       return;
     }
     let event;
