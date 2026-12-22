@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-22T14:54:27.467Z","event":"watch.started","intervalMs":1800000}
+{"timestamp":"2026-12-22T14:54:41.928Z","event":"watch.shift_finished","shiftId":"shift_20261222145427467_bb683b"}
+{"timestamp":"2026-12-22T14:54:41.929Z","event":"watch.heartbeat","at":"2026-12-22T14:54:41.929Z"}
