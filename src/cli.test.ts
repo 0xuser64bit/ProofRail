@@ -1,12 +1,11 @@
 import { mkdtempSync, promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { runCli } from './cli.ts';
 
 describe('runCli nightshift dispatch', () => {
   it('prints nightshift help and executes the keyless demo through dispatch', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-cli-dispatch-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-cli-dispatch-'));
     const writes: string[] = [];
     const errors: string[] = [];
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {

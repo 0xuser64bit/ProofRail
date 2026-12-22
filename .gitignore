@@ -31,6 +31,7 @@ logs/
 .DS_Store
 
 # Proofrail local store and test artifacts
+.proofrail-test-*/
 .proofrail/
 test-results/
 playwright-report/

@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, mkdtempSync, promises as fs } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -439,7 +439,7 @@ describe('proofrail CLI', () => {
   });
 
   it('runs the keyless Night Shift pull-the-plug demo through the CLI', async () => {
-    const dir = createTestDir('proofrail-nightshift-cli-');
+    const dir = mkdtempSync(join(projectRoot, '.proofrail-test-nightshift-cli-'));
     try {
       const result = run([
         'nightshift',

@@ -1,6 +1,5 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { mkdtempSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
@@ -20,7 +19,7 @@ const checkpoint: AgentWorkflowCheckpoint = {
 
 describe('ShiftJournal', () => {
   it('writes timestamped events and atomically replaces the latest checkpoint', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-journal-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-journal-'));
     try {
       const journal = await createShiftJournal({
         runsDir: root,
@@ -55,7 +54,7 @@ describe('ShiftJournal', () => {
   });
 
   it('persists the original input and final report for a restarted process', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-journal-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-journal-'));
     try {
       const journal = await createShiftJournal({
         runsDir: root,
@@ -80,7 +79,7 @@ describe('ShiftJournal', () => {
   });
 
   it('fails closed on corrupt checkpoints and unsafe shift ids', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-journal-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-journal-'));
     try {
       await expect(
         createShiftJournal({ runsDir: root, shiftId: '../escape', mode: 'demo' }),

@@ -1,6 +1,5 @@
 import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { functionModel } from '@future-agi/omega-core/testing';
 import type { AppConfig } from '../config/env.ts';
@@ -111,7 +110,7 @@ describe('parseNightshiftArgs', () => {
 
 describe('runNightshiftCommand', () => {
   it('returns usage for help, unknown actions, and malformed options', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-cli-unit-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-cli-unit-'));
     const base = baseConfig(root);
     try {
       const help = await runNightshiftCommand(['--help'], {}, base);
@@ -149,7 +148,7 @@ describe('runNightshiftCommand', () => {
   });
 
   it('runs demo, run, and watch branches through injected live handlers', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-cli-unit-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-cli-unit-'));
     const base = baseConfig(root);
     const repository = createTestGitRepo();
     try {
@@ -221,7 +220,7 @@ describe('runNightshiftCommand', () => {
   });
 
   it('runs the live wiring with injected model, Sonar, repair, and verification dependencies', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-live-unit-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-live-unit-'));
     const repository = createTestGitRepo();
     try {
       const config = loadNightshiftConfig(

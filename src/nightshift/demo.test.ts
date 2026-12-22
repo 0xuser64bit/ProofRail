@@ -1,13 +1,12 @@
 import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { createShiftJournal } from './journal.ts';
 import { runCrashRecoveryDemo } from './demo.ts';
 
 describe('runCrashRecoveryDemo', () => {
   it('SIGKILLs a real child and resumes without repeating completed steps', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-crash-demo-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-crash-demo-'));
     try {
       const result = await runCrashRecoveryDemo({ runsDir: root, shiftId: 'shift_demo_test' });
       expect(result.crash.signal).toBe('SIGKILL');

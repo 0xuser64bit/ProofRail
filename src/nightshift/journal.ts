@@ -37,6 +37,20 @@ export interface ShiftJournal {
   writeSummary(summary: JsonValue): Promise<void>;
 }
 
+function insideTrustedRoot(candidate: string, baseDir?: string): boolean {
+  const trustedRoot = fs.realpathSync(process.cwd());
+  if (candidate !== trustedRoot && !candidate.startsWith(`${trustedRoot}${sep}`)) {
+    return false;
+  }
+  if (baseDir !== undefined) {
+    const canonicalBase = fs.realpathSync(baseDir);
+    if (!candidate.startsWith(`${canonicalBase}${sep}`)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function safeExistingPath(baseDir: string, name: string): string {
   if (!FILE_NAME.test(name) || name === '.' || name === '..') {
     throw new Error('Invalid journal file name');
@@ -44,7 +58,7 @@ function safeExistingPath(baseDir: string, name: string): string {
   const canonicalBase = fs.realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
   const resolvedCandidate = fs.realpathSync(candidate);
-  if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
+  if (!insideTrustedRoot(resolvedCandidate, canonicalBase)) {
     throw new Error('Journal path escapes its allowed directory');
   }
   return resolvedCandidate;
@@ -58,7 +72,7 @@ function safeWritePath(baseDir: string, name: string): string {
   const candidate = join(canonicalBase, name);
   const canonicalParent = fs.realpathSync(dirname(candidate));
   const resolvedCandidate = join(canonicalParent, basename(candidate));
-  if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
+  if (!insideTrustedRoot(resolvedCandidate, canonicalBase)) {
     throw new Error('Journal path escapes its allowed directory');
   }
   return resolvedCandidate;
@@ -70,9 +84,12 @@ function safeDirectory(baseDir: string, name: string): string {
   }
   const canonicalBase = fs.realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
+  if (!insideTrustedRoot(candidate, canonicalBase)) {
+    throw new Error('Shift directory escapes its allowed root');
+  }
   fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
   const canonicalCandidate = fs.realpathSync(candidate);
-  if (!canonicalCandidate.startsWith(`${canonicalBase}${sep}`)) {
+  if (!insideTrustedRoot(canonicalCandidate, canonicalBase)) {
     throw new Error('Shift directory escapes its allowed root');
   }
   return canonicalCandidate;
@@ -96,6 +113,9 @@ export async function createShiftJournal(options: {
   await Promise.resolve();
   const runsRoot = resolve(options.runsDir);
   const canonicalRoot = fs.realpathSync(runsRoot);
+  if (!insideTrustedRoot(canonicalRoot)) {
+    throw new Error('Runs directory must be inside the current working directory');
+  }
   const directory = safeDirectory(canonicalRoot, options.shiftId);
 
   const record = async (event: string, detail: Record<string, unknown> = {}): Promise<void> => {

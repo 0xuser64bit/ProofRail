@@ -1,6 +1,5 @@
 import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { functionModel } from '@future-agi/omega-core/testing';
 import { FileMemoryStore } from '@future-agi/omega-memory';
@@ -83,7 +82,7 @@ function dependencies(
 
 describe('runNightshift', () => {
   it('hands a validated issue to Tirion, independently verifies it, and persists an honest report', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-workflow-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-workflow-'));
     try {
       const journal = await createShiftJournal({
         runsDir: root,
@@ -123,7 +122,7 @@ describe('runNightshift', () => {
   it.each(['exception', 'cancelled', 'repair_exception'])(
     'marks %s outcomes as failed instead of completing the shift',
     async (failure) => {
-      const root = mkdtempSync(join(tmpdir(), 'proofrail-workflow-failure-'));
+      const root = mkdtempSync(join(process.cwd(), '.proofrail-test-workflow-failure-'));
       try {
         const journal = await createShiftJournal({
           runsDir: root,
@@ -152,7 +151,7 @@ describe('runNightshift', () => {
   );
 
   it('does not call Tirion or verification when no eligible issues exist', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'proofrail-workflow-empty-'));
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-workflow-empty-'));
     try {
       const journal = await createShiftJournal({
         runsDir: root,
