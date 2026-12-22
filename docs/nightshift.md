@@ -55,6 +55,9 @@ slice.
    tirion doctor --json
    ```
 
+   The worker runs Tirion with its own `--shell-sandbox required`; Omega's outer shell confinement is
+   intentionally off for the CLI process because macOS Seatbelt blocks Claude Code keychain access.
+
    For an existing Claude Code Pro sign-in, the non-secret `.env` route below is also supported without
    creating an API-billed route:
 

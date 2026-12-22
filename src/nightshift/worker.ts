@@ -110,7 +110,9 @@ export async function runTirionRepair(
     mode: 'local',
     root: options.repository,
     inheritEnv: false,
-    confineShell: 'required',
+    // Tirion enforces its own required OS sandbox for every repository command.
+    // Omega's outer Seatbelt confinement blocks Claude Code's keychain lookup on macOS.
+    confineShell: 'off',
     env: {
       HOME: account.homedir,
       USER: account.username,

@@ -79,7 +79,10 @@ logs, and artifacts; human merge authority; authorized model/service budget.
 
 ### 4. Tirion worker
 
-- Omega supervises a persisted CLI session with a minimal, non-inherited environment.
+- Omega supervises a persisted CLI session with a minimal, non-inherited environment. The outer
+  Omega shell confinement is disabled for the Tirion process because macOS Seatbelt blocks Claude
+  Code's keychain lookup; Tirion's own `--shell-sandbox required` remains mandatory for every
+  repository command, and Proofrail still independently sandboxes verification.
 - Verified flags include headless stdin input, `result-json`, Workspace access, `fail-on-ask`, required
   shell sandbox, no subagents, bounded model requests, and wall timeout.
 - The work order permits only a small source change and forbids test/gate/CI/dependency edits, commits,
