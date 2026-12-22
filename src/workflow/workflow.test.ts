@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestGitRepo, type TestGitRepo } from '../../tests/helpers/git-repo.ts';
 import { captureGitManifest } from '../domain/manifest.ts';
 import { resolveCommit, resolveRepositoryRoot } from '../domain/git.ts';
@@ -331,6 +331,7 @@ describe('durable run processor', () => {
     });
     const detail = fixture.store.getRun(run.id);
     expect(detail?.steps.find((step) => step.step === 'prepare')?.status).toBe('failed');
+    expect(detail?.steps.find((step) => step.step === 'finalize')).toBeUndefined();
     expect(detail?.evidence.some((item) => item.kind === 'error')).toBe(true);
   });
 
@@ -420,7 +421,70 @@ describe('durable run processor', () => {
     });
     const detail = fixture.store.getRun(run.id);
     expect(detail?.steps.find((step) => step.step === 'verify')?.status).toBe('failed');
+    expect(detail?.steps.find((step) => step.step === 'finalize')).toBeUndefined();
     expect(detail?.evidence.some((item) => item.kind === 'cancellation')).toBe(true);
+  });
+
+  it('can restart after an initial recovery failure without latching a dead processor', async () => {
+    const run = queueRun();
+    expect(fixture.store.claimNextRun('dead-worker', 60_000)).not.toBeNull();
+    const processor = track(
+      startProcessor(fixture.store, () => Promise.resolve(fakeVerification())),
+    );
+    const recovery = vi.spyOn(fixture.store, 'recoverRuns').mockImplementationOnce(() => {
+      throw new Error('temporary recovery failure');
+    });
+    expect(() => {
+      processor.start();
+    }).toThrow('temporary recovery failure');
+    recovery.mockRestore();
+    processor.start();
+    const finished = await processor.awaitRunTerminal(run.id, 3000);
+    expect(finished.status).toBe('passed');
+  });
+
+  it('requeues its own abandoned lease after a heartbeat exception', async () => {
+    const run = queueRun();
+    let verificationCalls = 0;
+    let firstStarted: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    const processor = track(
+      createProcessor({
+        store: fixture.store,
+        logger: silentLogger,
+        ownerId: 'heartbeat-test-worker',
+        concurrency: 1,
+        leaseTtlMs: 1000,
+        heartbeatIntervalMs: 100,
+        pollIntervalMs: 50,
+        verify: (request) => {
+          verificationCalls += 1;
+          if (verificationCalls > 1) {
+            return Promise.resolve(fakeVerification());
+          }
+          firstStarted?.();
+          return new Promise<VerificationResult>((resolve) => {
+            request.signal?.addEventListener(
+              'abort',
+              () => {
+                resolve(fakeVerification({ status: 'cancelled', cancelled: true }));
+              },
+              { once: true },
+            );
+          });
+        },
+      }),
+    );
+    vi.spyOn(fixture.store, 'renewLease').mockImplementationOnce(() => {
+      throw new Error('temporary heartbeat failure');
+    });
+    processor.start();
+    await started;
+    const finished = await processor.awaitRunTerminal(run.id, 5000);
+    expect(finished).toMatchObject({ status: 'passed', attempt: 2 });
+    expect(verificationCalls).toBe(2);
   });
 
   it('releases active runs on graceful stop and recovers them on restart', async () => {
@@ -922,6 +986,20 @@ describe('idempotent draft bundle promotion', () => {
       leaseExpiresAt: renewedExpiry,
     });
     expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
+  });
+
+  it('stops promotion when the artifact worker loses its lease', async () => {
+    const run = await runToApproval();
+    vi.spyOn(fixture.store, 'renewPromotionLease').mockReturnValue(false);
+    const result = await promoteRun({
+      store: fixture.store,
+      runId: run.id,
+      artifactsDir: fixture.artifactsDir,
+      heartbeatIntervalMs: 10,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'PROMOTION_FAILED' });
+    expect(fixture.store.getRunSummary(run.id)?.promotedAt).toBeNull();
+    expect(fixture.store.getRun(run.id)?.artifacts).toEqual([]);
   });
 
   it('fails closed for unknown runs and non-approved runs', async () => {

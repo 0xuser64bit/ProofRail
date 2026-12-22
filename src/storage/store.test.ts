@@ -558,6 +558,7 @@ describe('store runs, leases, and evidence', () => {
       expect(store.completeRunStep(run.id, 'worker-a', token, 'verify', { exitCode: 0 })).toBe(
         true,
       );
+      expect(store.startRunStep(run.id, 'worker-a', token, 'finalize')).toBe(true);
       const finished = store.finishRun(run.id, 'worker-a', token, {
         status: 'passed',
         evidence: [
@@ -988,7 +989,60 @@ describe('store runs, leases, and evidence', () => {
       expect(
         store.getRun(run.id)?.evidence.filter((item) => item.kind === 'draft_bundle'),
       ).toHaveLength(1);
+      expect(
+        store.completePromotion(run.id, first.outbox.id, [artifact], {}, undefined, 'stale-owner'),
+      ).toBeNull();
       expect(store.completePromotion('run_missing', first.outbox.id, [], {})).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it('fails closed on unknown persisted enums instead of coercing them', () => {
+    const { db, store } = open();
+    try {
+      const { repoId, baselineId } = seed(store);
+      const run = createRun(store, repoId, baselineId);
+      const claimed = store.claimNextRun('worker-a', 60_000);
+      expect(claimed).not.toBeNull();
+      if (claimed === null) {
+        throw new Error('Expected claim');
+      }
+      store.startRunStep(run.id, 'worker-a', claimed.token, 'verify');
+      store.recordVerification(run.id, 'worker-a', claimed.token, {
+        status: 'passed',
+        exitCode: 0,
+        durationMs: 1,
+        stdout: '',
+        stderr: '',
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        timedOut: false,
+      });
+      store.finishRun(run.id, 'worker-a', claimed.token, { status: 'passed', evidence: [] });
+      expect(
+        store.decideRun({ runId: run.id, decision: 'approved', reviewer: 'Ada', note: '' }).ok,
+      ).toBe(true);
+      expect(store.beginPromotion(run.id).ok).toBe(true);
+
+      db.db.prepare('UPDATE runs SET candidate_kind = ? WHERE id = ?').run('unknown', run.id);
+      expect(() => store.getRun(run.id)).toThrow(StoreError);
+      db.db.prepare('UPDATE runs SET candidate_kind = ? WHERE id = ?').run('working-tree', run.id);
+
+      db.db.prepare('UPDATE run_steps SET status = ? WHERE run_id = ?').run('unknown', run.id);
+      expect(() => store.getRun(run.id)).toThrow(StoreError);
+      db.db.prepare('UPDATE run_steps SET status = ? WHERE run_id = ?').run('started', run.id);
+
+      db.db
+        .prepare('UPDATE run_approvals SET decision = ? WHERE run_id = ?')
+        .run('unknown', run.id);
+      expect(() => store.getRun(run.id)).toThrow(StoreError);
+      db.db
+        .prepare('UPDATE run_approvals SET decision = ? WHERE run_id = ?')
+        .run('approved', run.id);
+
+      db.db.prepare('UPDATE outbox SET status = ? WHERE run_id = ?').run('unknown', run.id);
+      expect(() => store.listOutbox()).toThrow(StoreError);
     } finally {
       db.close();
     }

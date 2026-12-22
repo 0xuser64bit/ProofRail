@@ -642,6 +642,16 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
     } finally {
       clearInterval(heartbeat);
       unsubscribeCancel();
+      if (state.fenced) {
+        try {
+          store.releaseRun(run.id, ownerId, token);
+        } catch (error) {
+          logger.error(
+            { event: 'run.abandoned_release_failed', runId: run.id, err: error },
+            'Unable to release an abandoned run lease',
+          );
+        }
+      }
       activeControllers.delete(run.id);
       if (baseDir !== null) {
         try {
@@ -720,7 +730,14 @@ export function createProcessor(options: ProcessorOptions): RunProcessor {
       started = true;
       stopping = false;
       lastRecoverySweep = Date.now();
-      const recovered = recoverUnhealthyRuns(recoverAllRunning);
+      let recovered: string[];
+      try {
+        recovered = recoverUnhealthyRuns(recoverAllRunning);
+      } catch (error) {
+        started = false;
+        stopping = false;
+        throw error;
+      }
       if (recovered.length > 0) {
         logger.info(
           { event: 'processor.recovered', runIds: recovered },

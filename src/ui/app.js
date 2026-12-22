@@ -43,7 +43,6 @@ const navLinks = [...document.querySelectorAll('[data-nav]')];
 
 const state = {
   route: null,
-  view: null,
   data: null,
   token: 0,
   controller: null,
@@ -68,7 +67,7 @@ const state = {
     loadingTimer: null,
   },
   approval: {
-    reviewer: getStored('proofrail.reviewer', '') ?? '',
+    reviewer: getStored('proofrail.reviewer', ''),
     notes: new Map(),
   },
 };
@@ -278,6 +277,16 @@ function totalFindings(run) {
   return counts.critical + counts.high + counts.medium + counts.low + counts.info;
 }
 
+function reviewReason(run) {
+  if (run.approvalRequired) {
+    return 'Integrity findings need an explicit reviewer note';
+  }
+  if (totalFindings(run) > 0) {
+    return 'Verification passed with advisory findings';
+  }
+  return 'Clean verification ready for approval';
+}
+
 function findingSummary(run) {
   const counts = run.findingCounts;
   if (counts === null || counts === undefined) {
@@ -423,6 +432,61 @@ async function loadOverview({ signal }) {
   return await api('/api/overview', { signal });
 }
 
+function formatMorningReport(data) {
+  const { stats, recentRuns, reviewQueue, policy, sandbox, version } = data;
+  const freshness =
+    state.sseState === 'online'
+      ? 'Live event stream: online.'
+      : `Warning: live event stream is ${state.sseState}; this snapshot may be stale.`;
+  const queueLines =
+    reviewQueue.length === 0
+      ? ['- None. No runs currently await a human decision.']
+      : reviewQueue.map(
+          (run) =>
+            `- ${run.id} — ${run.repoName} — ${runStatusLabel(run.status)} — ${reviewReason(run)} — candidate ${run.candidateRef} — created ${run.createdAt}`,
+        );
+  const recentLines =
+    recentRuns.length === 0
+      ? ['- No recent runs were returned.']
+      : recentRuns.map((run) => {
+          const findings =
+            run.findingCounts === null || run.findingCounts === undefined
+              ? 'finding counts unavailable'
+              : pluralize(totalFindings(run), 'finding');
+          const verification =
+            VERIFICATION_META[run.verificationStatus]?.label ?? run.verificationStatus;
+          return `- ${run.id} — ${run.repoName} — run ${runStatusLabel(run.status)}; verification ${verification}; duration ${formatDuration(run.verificationDurationMs)}; ${findings}; candidate ${run.candidateRef}; created ${run.createdAt}`;
+        });
+
+  return `${[
+    '# Proofrail morning report',
+    '',
+    `Generated: ${new Date().toISOString()}`,
+    `Scope: current ledger snapshot and the latest ${pluralize(recentRuns.length, 'recent run')} returned by /api/overview; this is not a complete overnight history.`,
+    freshness,
+    '',
+    '## Ledger totals (all time)',
+    `- Repositories: ${String(stats.repositories)}`,
+    `- Trusted baselines: ${String(stats.baselines)}`,
+    `- Runs recorded: ${String(stats.runs)}`,
+    `- Active now: ${String(stats.activeRuns)}`,
+    `- Awaiting decision: ${String(stats.awaitingDecision)}`,
+    `- Approved runs: ${String(stats.approvedRuns)}`,
+    `- Failed runs: ${String(stats.failedRuns)}`,
+    '',
+    '## Needs a human decision',
+    ...queueLines,
+    '',
+    '## Recent outcomes',
+    ...recentLines,
+    '',
+    '## Policy and runtime',
+    `- Policy: ${policy.version} — ${pluralize(policy.ruleCount, 'rule')}, ${String(policy.approvalRequiredRuleCount)} approval-required`,
+    `- Sandbox: ${sandbox.backend} — ${sandbox.detail}`,
+    `- Proofrail version: ${version}`,
+  ].join('\n')}\n`;
+}
+
 function renderOverview(data) {
   const { stats, recentRuns, reviewQueue, policy, sandbox, version } = data;
   const degraded = sandbox.backend === 'none';
@@ -432,6 +496,14 @@ function renderOverview(data) {
       description:
         'Every repair is checked deterministically against a trusted baseline, independently executed in confinement, and handed to a person for the final decision.',
       actions: html`
+        <button
+          type="button"
+          class="btn"
+          data-action="copy-morning-report"
+          data-focus-key="copy-morning-report"
+        >
+          ${icons.copy}Copy morning report
+        </button>
         <button type="button" class="btn btn-primary" data-action="open-run-dialog">
           ${icons.play}Start verification
         </button>
@@ -506,14 +578,8 @@ function renderOverview(data) {
                               <span class="muted">${run.repoName}</span>
                             </div>
                             <div class="review-item-meta">
-                              ${
-                                run.approvalRequired
-                                  ? 'Integrity findings need an explicit reviewer note'
-                                  : totalFindings(run) > 0
-                                    ? 'Verification passed with advisory findings'
-                                    : 'Clean verification ready for approval'
-                              }
-                              · ${run.candidateRef} · ${formatDateTime(run.createdAt)}
+                              ${reviewReason(run)} · ${run.candidateRef} ·
+                              ${formatDateTime(run.createdAt)}
                             </div>
                           </div>
                           <a class="btn btn-sm" href="#/runs/${encodeURIComponent(run.id)}"
@@ -773,16 +839,7 @@ function traceStepState(run, stepKey) {
     if (stepKey === 'integrity') {
       return {
         state: 'done',
-        detail: run.findingCounts
-          ? pluralize(
-              run.findingCounts.critical +
-                run.findingCounts.high +
-                run.findingCounts.medium +
-                run.findingCounts.low +
-                run.findingCounts.info,
-              'finding',
-            )
-          : 'Analyzed',
+        detail: run.findingCounts ? pluralize(totalFindings(run), 'finding') : 'Analyzed',
       };
     }
     if (stepKey === 'verify') {
@@ -1708,6 +1765,7 @@ async function loadBaselineDetail({ params, signal }) {
     fetchBaselineFiles(baselineId, { signal }),
   ]);
   filesState.data = files;
+  filesState.error = null;
   return { baseline: baseline.baseline, files };
 }
 
@@ -3304,6 +3362,16 @@ const actionHandlers = {
     const value = element.dataset.copy ?? '';
     const ok = await copyText(value);
     showToast(ok ? 'Copied to clipboard.' : 'Unable to copy to clipboard.', ok ? 'info' : 'error');
+  },
+  async 'copy-morning-report'() {
+    if (state.route?.id !== 'overview' || state.data === null || state.data === undefined) {
+      return;
+    }
+    const copied = await copyText(formatMorningReport(state.data));
+    showToast(
+      copied ? 'Morning report copied.' : 'Unable to copy morning report.',
+      copied ? 'info' : 'error',
+    );
   },
   async 'baseline-files-page'(element) {
     const filesState = state.baselineFiles;

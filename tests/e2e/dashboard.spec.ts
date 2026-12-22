@@ -978,3 +978,66 @@ test('ignores stale baseline responses when switching repositories quickly', asy
   expect(firstBaselineId).not.toBe(secondBaselineId);
   await page.keyboard.press('Escape');
 });
+
+test('copies a scoped morning report with ledger data and a stale-data warning', async ({
+  page,
+  request,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { repo } = createRepo('morning-report');
+  const repoId = await registerRepo(request, repo.root);
+  const baselineId = await captureBaseline(request, repoId);
+  repo.write(
+    'tests/calc.test.ts',
+    "import { expect, it } from 'vitest';\nit.only('adds numbers', () => { expect(1 + 1).toBe(2); });\n",
+  );
+  const runId = await createRunViaApi(request, repoId, baselineId, 'node verify.mjs');
+  await waitForRunStatus(request, runId, ['needs_review']);
+
+  const overviewResponse = await request.get('/api/overview');
+  expect(overviewResponse.ok()).toBeTruthy();
+  const overview = await responseJson(overviewResponse);
+  const stats = requireObject(requireField(overview, 'stats'), 'overview stats');
+  const policy = requireObject(requireField(overview, 'policy'), 'overview policy');
+  const sandbox = requireObject(requireField(overview, 'sandbox'), 'overview sandbox');
+  const recentRunsValue = requireField(overview, 'recentRuns');
+  if (!Array.isArray(recentRunsValue)) {
+    throw new Error('Expected recentRuns to be an array');
+  }
+  const recentCount = recentRunsValue.length;
+
+  await page.goto('/#/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Verification ledger' })).toBeVisible();
+  await expect(page.locator('#main')).toContainText(runId);
+  await context.setOffline(true);
+  await expect(page.locator('#live-pill')).toHaveAttribute('data-state', 'offline');
+
+  await page.getByRole('button', { name: 'Copy morning report' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Morning report copied');
+  const report = await page.evaluate(async () => await navigator.clipboard.readText());
+
+  expect(report).toContain('# Proofrail morning report');
+  expect(report).toMatch(/^Generated: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/m);
+  expect(report).toContain(
+    `Scope: current ledger snapshot and the latest ${String(recentCount)} ${
+      recentCount === 1 ? 'recent run' : 'recent runs'
+    } returned by /api/overview; this is not a complete overnight history.`,
+  );
+  expect(report).toContain('Warning: live event stream is offline; this snapshot may be stale.');
+  expect(report).toContain('## Ledger totals (all time)');
+  expect(report).toContain(`- Runs recorded: ${String(requireField(stats, 'runs'))}`);
+  expect(report).toContain(
+    `- Awaiting decision: ${String(requireField(stats, 'awaitingDecision'))}`,
+  );
+  expect(report).toContain('## Needs a human decision');
+  expect(report).toContain(runId);
+  expect(report).toContain('Integrity findings need an explicit reviewer note');
+  expect(report).toContain('## Recent outcomes');
+  expect(report).toContain('verification Passed');
+  expect(report).toContain(`- Policy: ${String(requireField(policy, 'version'))}`);
+  expect(report).toContain(`- Sandbox: ${String(requireField(sandbox, 'backend'))}`);
+  expect(report).toContain(`- Proofrail version: ${String(requireField(overview, 'version'))}`);
+
+  await context.setOffline(false);
+});

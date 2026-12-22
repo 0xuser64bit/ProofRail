@@ -185,6 +185,15 @@ importers:
 
   .:
     dependencies:
+      '@future-agi/omega-core':
+        specifier: 1.9.0
+        version: 1.9.0
+      '@future-agi/omega-memory':
+        specifier: 1.9.0
+        version: 1.9.0
+      '@future-agi/omega-sdk':
+        specifier: 1.9.0
+        version: 1.9.0
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -281,6 +290,27 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@future-agi/omega-core@1.9.0':
+    resolution: {integrity: sha512-qh27huFQJhNlktI78lCmYCDyyBp5zHwWvPWB2oA9FH5jQVoT/K1vN6xoxuy2ULfVIhxMiQ8UESGWRxN4fmyDcg==}
+    engines: {node: '>=22.18.0'}
+
+  '@future-agi/omega-memory@1.9.0':
+    resolution: {integrity: sha512-VTuPTQumBQu50amIWtFnhvvyrMydHejWDQQL9ZarR85iNblZAYKMrExM6PQ1lPj70zp6mOot2SwI0GNP7TmYbQ==}
+    engines: {node: '>=22.18.0'}
+
+  '@future-agi/omega-sdk@1.9.0':
+    resolution: {integrity: sha512-vYCetJgT+5mGa2Y6j04fqHAOGo5u1grjYmkGEjAM7vQ4psApo5WBbpqws5ScoF+bAgdcsZx4cVD82etevXCh2g==}
+    engines: {node: '>=22.18.0'}
+    peerDependencies:
+      react: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
+
+  '@future-agi/omega-studio-protocol@1.9.0':
+    resolution: {integrity: sha512-To0ukmOPKD3kJCvM2Y7IjeQVsin1bKJhxWaxdXdzKY5BPSVHpjl+1rDQ/GIL4iFH1MeHSIcyAk3hUPpGxQmDDQ==}
+    engines: {node: '>=22.18.0'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1295,6 +1325,21 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@future-agi/omega-core@1.9.0':
+    dependencies:
+      '@future-agi/omega-memory': 1.9.0
+
+  '@future-agi/omega-memory@1.9.0': {}
+
+  '@future-agi/omega-sdk@1.9.0':
+    dependencies:
+      '@future-agi/omega-core': 1.9.0
+      '@future-agi/omega-studio-protocol': 1.9.0
+
+  '@future-agi/omega-studio-protocol@1.9.0':
+    dependencies:
+      '@future-agi/omega-core': 1.9.0
 
   '@humanfs/core@0.19.2':
     dependencies:

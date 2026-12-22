@@ -461,6 +461,34 @@ function toArtifactKind(value: string): ArtifactKind {
   throw new StoreError('MALFORMED_ROW', 'Unknown artifact kind stored');
 }
 
+function toCandidateKind(value: string): 'working-tree' | 'ref' {
+  if (value === 'working-tree' || value === 'ref') {
+    return value;
+  }
+  throw new StoreError('MALFORMED_ROW', 'Unknown candidate kind stored');
+}
+
+function toApprovalDecision(value: string): 'approved' | 'rejected' {
+  if (value === 'approved' || value === 'rejected') {
+    return value;
+  }
+  throw new StoreError('MALFORMED_ROW', 'Unknown approval decision stored');
+}
+
+function toRunStepStatus(value: string): 'started' | 'completed' | 'failed' {
+  if (value === 'started' || value === 'completed' || value === 'failed') {
+    return value;
+  }
+  throw new StoreError('MALFORMED_ROW', 'Unknown run step status stored');
+}
+
+function toOutboxStatus(value: string): 'pending' | 'processing' | 'applied' | 'failed' {
+  if (value === 'pending' || value === 'processing' || value === 'applied' || value === 'failed') {
+    return value;
+  }
+  throw new StoreError('MALFORMED_ROW', 'Unknown outbox status stored');
+}
+
 function createJsonDigest(serialized: string): string {
   return createHash('sha256').update(serialized).digest('hex');
 }
@@ -532,7 +560,7 @@ function mapRunSummary(row: Row): RunSummary {
     repoName: requireString(row, 'repo_name'),
     baselineId: requireString(row, 'baseline_id'),
     candidateRef: requireString(row, 'candidate_ref'),
-    candidateKind: requireString(row, 'candidate_kind') === 'ref' ? 'ref' : 'working-tree',
+    candidateKind: toCandidateKind(requireString(row, 'candidate_kind')),
     candidateCommitSha: optionalString(row, 'candidate_commit_sha'),
     candidateDigest: optionalString(row, 'candidate_digest'),
     verifyCommand: requireString(row, 'verify_command'),
@@ -590,7 +618,7 @@ function mapRunDetail(
     const decision = requireString(approvalRow, 'decision');
     return {
       id: requireNumber(approvalRow, 'id'),
-      decision: decision === 'rejected' ? 'rejected' : 'approved',
+      decision: toApprovalDecision(decision),
       reviewer: requireString(approvalRow, 'reviewer'),
       note: requireString(approvalRow, 'note'),
       candidateDigest: optionalString(approvalRow, 'candidate_digest'),
@@ -609,7 +637,7 @@ function mapRunDetail(
     const detailJson = optionalString(stepRow, 'detail_json');
     return {
       step: toRunStepName(requireString(stepRow, 'step')),
-      status: status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'started',
+      status: toRunStepStatus(status),
       attempt: requireNumber(stepRow, 'attempt'),
       startedAt: requireString(stepRow, 'started_at'),
       finishedAt: optionalString(stepRow, 'finished_at'),
@@ -639,15 +667,7 @@ function mapRunDetail(
 }
 
 function mapOutbox(row: Row): OutboxRecord {
-  const statusValue = requireString(row, 'status');
-  const status =
-    statusValue === 'applied'
-      ? 'applied'
-      : statusValue === 'failed'
-        ? 'failed'
-        : statusValue === 'processing'
-          ? 'processing'
-          : 'pending';
+  const status = toOutboxStatus(requireString(row, 'status'));
   const resultJson = optionalString(row, 'result_json');
   return {
     id: requireNumber(row, 'id'),
@@ -1242,7 +1262,7 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
           baselineId: requireString(row, 'baseline_id'),
           baselineCommitSha: requireString(row, 'baseline_commit_sha'),
           candidateRef: requireString(row, 'candidate_ref'),
-          candidateKind: requireString(row, 'candidate_kind') === 'ref' ? 'ref' : 'working-tree',
+          candidateKind: toCandidateKind(requireString(row, 'candidate_kind')),
           candidateCommitSha: optionalString(row, 'candidate_commit_sha'),
           verifyCommand: requireString(row, 'verify_command'),
           verifyTimeoutSeconds: requireNumber(row, 'verify_timeout_seconds'),
@@ -1490,7 +1510,7 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
             runId,
             repoId: requireString(row, 'repo_id'),
             status: 'running',
-            stage: 'verify',
+            stage: 'integrity',
           });
         }
         return true;
@@ -1557,11 +1577,9 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
           token,
         );
         statement(
-          `INSERT INTO run_steps (run_id, step, status, attempt, started_at, finished_at, detail_json)
-           SELECT ?, 'finalize', 'completed', attempt, ?, ?, NULL FROM runs WHERE id = ?
-           ON CONFLICT(run_id, step) DO UPDATE SET
-             status = 'completed', finished_at = excluded.finished_at`,
-        ).run(runId, now, now, runId);
+          `UPDATE run_steps SET status = 'completed', finished_at = ?
+           WHERE run_id = ? AND step = 'finalize' AND status = 'started'`,
+        ).run(now, runId);
         const insertEvidence = statement(
           'INSERT INTO run_evidence (run_id, kind, label, payload_json, digest, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         );
@@ -1902,11 +1920,11 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
         if (outboxRow === undefined || requireString(outboxRow, 'run_id') !== runId) {
           return null;
         }
-        if (requireString(outboxRow, 'status') === 'applied') {
-          return getRunSummaryInternal(runId);
-        }
         if (leaseOwner !== undefined && optionalString(outboxRow, 'lease_owner') !== leaseOwner) {
           return null;
+        }
+        if (requireString(outboxRow, 'status') === 'applied') {
+          return getRunSummaryInternal(runId);
         }
         const runRow = statement(
           'SELECT repo_id, status, verification_status FROM runs WHERE id = ?',
@@ -1930,7 +1948,7 @@ export function createStore(db: DatabaseSync, databasePath: string): ProofrailSt
             ? statement(updateSql).run(JSON.stringify(result), now, outboxId)
             : statement(updateSql).run(JSON.stringify(result), now, outboxId, leaseOwner);
         if (Number(updated.changes) === 0) {
-          return getRunSummaryInternal(runId);
+          return null;
         }
         for (const artifact of artifacts) {
           statement(

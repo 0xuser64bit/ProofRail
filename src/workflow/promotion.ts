@@ -496,6 +496,7 @@ export async function promoteRun(options: {
   readonly runId: string;
   readonly artifactsDir: string;
   readonly waitTimeoutMs?: number;
+  readonly heartbeatIntervalMs?: number;
 }): Promise<PromotionResult> {
   const { store, runId, artifactsDir } = options;
   const begun = store.beginPromotion(runId);
@@ -562,20 +563,33 @@ export async function promoteRun(options: {
     }
   }
 
-  const heartbeat = setInterval(() => {
-    try {
-      store.renewPromotionLease(
-        outbox.id,
-        owner,
-        new Date(Date.now() + PROMOTION_LEASE_TTL_MS).toISOString(),
-      );
-    } catch {
-      // Lease renewal is best effort; completion remains fenced on the owner token.
-    }
-  }, PROMOTION_HEARTBEAT_MS);
+  let leaseLost = false;
+  const heartbeat = setInterval(
+    () => {
+      try {
+        const renewed = store.renewPromotionLease(
+          outbox.id,
+          owner,
+          new Date(Date.now() + PROMOTION_LEASE_TTL_MS).toISOString(),
+        );
+        if (!renewed) {
+          leaseLost = true;
+        }
+      } catch {
+        leaseLost = true;
+      }
+    },
+    Math.max(10, options.heartbeatIntervalMs ?? PROMOTION_HEARTBEAT_MS),
+  );
   heartbeat.unref();
+  const assertLeaseHeld = (): void => {
+    if (leaseLost) {
+      throw new Error('Promotion lease was lost while generating the draft bundle');
+    }
+  };
 
   try {
+    assertLeaseHeld();
     const run = store.getRun(runId);
     if (run === null) {
       store.failPromotion(outbox.id, 'Run not found', Date.now(), owner);
@@ -587,6 +601,7 @@ export async function promoteRun(options: {
       return { ok: false, code: 'PROMOTION_FAILED', message: driftBefore };
     }
     const built = await buildAndWriteArtifacts(run, artifactsDir);
+    assertLeaseHeld();
     const driftAfter = await workingTreeDrift(run);
     if (driftAfter !== null) {
       store.failPromotion(outbox.id, driftAfter, Date.now(), owner);
@@ -609,6 +624,7 @@ export async function promoteRun(options: {
         sha256: artifact.sha256,
       })),
     };
+    assertLeaseHeld();
     const completed = store.completePromotion(
       runId,
       outbox.id,

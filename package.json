@@ -2,8 +2,12 @@
   "name": "proofrail",
   "version": "0.2.0",
   "private": true,
-  "description": "Proofrail — local test-integrity ledger with sandboxed verification and human-reviewed draft handoffs.",
-  "license": "UNLICENSED",
+  "description": "Proofrail — crash-safe Omega agent workflows with Tirion repairs, SonarQube evidence, sandboxed verification, and human-reviewed handoffs.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xuser64bit/ProofRail.git"
+  },
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "engines": {
@@ -20,10 +24,16 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "nightshift:demo": "node src/main.ts nightshift demo --json",
+    "nightshift:run": "node src/main.ts nightshift run",
+    "nightshift:watch": "node src/main.ts nightshift watch",
     "smoke:build": "node scripts/smoke-build.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke:build"
   },
   "dependencies": {
+    "@future-agi/omega-core": "1.9.0",
+    "@future-agi/omega-memory": "1.9.0",
+    "@future-agi/omega-sdk": "1.9.0",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },

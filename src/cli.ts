@@ -41,6 +41,7 @@ const USAGE = [
   '  review <runId> --decision approve|reject --reviewer <name> [--note <text>]',
   '                                Record a human review decision',
   '  promote <runId>               Generate the idempotent draft PR evidence bundle',
+  '  nightshift <run|watch|demo>   Run the Omega + Tirion + SonarQube night crew',
   '',
   'Common options:',
   '  --store <dir>                 Store directory (default: $PROOFRAIL_STORE_DIR or .proofrail)',
@@ -110,6 +111,14 @@ const COMMAND_USAGE: Readonly<Record<string, string>> = {
     'Usage: proofrail promote <runId> [--store <dir>] [--json]',
     '',
     'Idempotently generates draft-pr.md, evidence.json, and candidate.patch for an approved run.',
+    '',
+  ].join('\n'),
+  nightshift: [
+    'Usage: proofrail nightshift <run|watch|demo> [options]',
+    '',
+    'Run two Omega agents around a supervised Tirion repair and independent Proofrail verification.',
+    'Use `proofrail nightshift demo` for the keyless SIGKILL/resume proof.',
+    'Live mode requires OMEGA_MODEL, SONAR_PROJECT_KEY, a configured Tirion provider, and sandbox confinement.',
     '',
   ].join('\n'),
 };
@@ -1129,6 +1138,18 @@ async function dispatch(argv: readonly string[], config: AppConfig): Promise<num
       return reviewCommand(args, config);
     case 'promote':
       return await promoteCommand(args, config);
+    case 'nightshift': {
+      const { runNightshiftCommand } = await import('./nightshift/cli.ts');
+      const result = await runNightshiftCommand(args, process.env, config);
+      if (result.json && result.payload !== undefined) {
+        writeJson(result.payload);
+      } else if (result.code === 2) {
+        process.stderr.write(`${result.message}\n`);
+      } else {
+        process.stdout.write(`${result.message}\n`);
+      }
+      return result.code;
+    }
     default:
       throw new UsageError(`Unknown command: ${command}`);
   }

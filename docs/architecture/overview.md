@@ -2,8 +2,9 @@
 
 ## 1. Implemented local control-plane slice (v0.2.0)
 
-The repository is a single private package (`proofrail`) on Node.js 26 Active LTS with pnpm 12.
-It runs locally with no paid services or network dependencies.
+The repository is a single MIT-licensed, npm-private package (`proofrail`) on Node.js 26 Active LTS
+with pnpm 12. The control plane and keyless tests run locally without external runtime services; live
+Night Shift runs connect to a model provider, Tirion, and SonarQube.
 
 ### Module map
 
@@ -33,6 +34,16 @@ src/
   workflow/
     processor.ts       Durable worker: claim/lease/heartbeat/recovery, steps, cancellation.
     promotion.ts       Idempotent draft bundle artifacts + outbox processing.
+  nightshift/
+    cli.ts             run/watch/demo composition and live dependency wiring.
+    config.ts          Secret-safe live configuration parsing.
+    sonar.ts           Bounded SonarQube issue/gate client + work-order validation.
+    worker.ts          Omega-supervised headless Tirion process and persisted sessions.
+    verify.ts          Sanitized Proofrail CLI verification adapter.
+    journal.ts         Atomic checkpoints, timestamped events, reports, and summaries.
+    workflow.ts        Two-agent Omega graph, tool journal, memory, and outcome policy.
+    schedule.ts        Sequential unattended watch loop with heartbeats and failure records.
+    demo.ts            Keyless real-SIGKILL child-process recovery proof.
   server/
     server.ts          HTTP routes, SSE hub, artifact serving with digest checks.
     http.ts            JSON/bodies/ETag/gzip/br/security headers/errors/origin checks.
@@ -48,8 +59,8 @@ src/
   does not import storage, server, workflow or UI.
 - `storage/*` imports domain types; `verification/*` is independent; `workflow/*` composes domain,
   storage and verification; `server/*` composes storage, workflow promotion and static assets.
-- `runtime.ts` is the application composition root; `cli.ts` is the process edge. Only `cli.ts`
-  reads `process.env` and writes process streams (plus `main.ts` exit code assignment).
+- `runtime.ts` is the application composition root; `cli.ts` is the process edge. `nightshift/cli.ts`
+  receives the environment from `cli.ts` and lazily loads Omega only for night-shift commands.
 - Modules use `.ts` relative imports so Node executes TypeScript sources directly; `tsc` rewrites
   imports to `.js` in `dist/` and `scripts/copy-ui.mjs` copies UI assets to `dist/ui/`.
 - `src/app.ts`/`src/app.test.ts` (run-once foundation shell) were removed when the CLI became the
@@ -90,8 +101,9 @@ schema/redaction review and threat-model update.
 `repositories`, `baselines`, `baseline_files` (path, kind, mode, size, sha256, parsed metadata),
 `runs` (inputs, candidate binding, status/stage, verification outputs/flags, integrity report and
 digest, lease owner/token/expiry, timestamps, promotion timestamp), `run_steps` (checkpoint/timeline
-status), `run_evidence` (append-only hashed payloads), `run_approvals` (append-only human
-decisions), `outbox` (unique idempotency key, attempts, result/error, promotion lease owner/expiry),
+status), `run_evidence` (hashed per-attempt payloads, cleared when a run is requeued),
+`run_approvals` (append-only human decisions), `outbox` (unique idempotency key, attempts,
+result/error, promotion lease owner/expiry),
 `artifacts` (filename, path, bytes, sha256), `run_events` (SSE replay log, pruned). Schema v2 adds
 outbox lease columns so concurrent or crash-interrupted promotions are fenced and reclaimable.
 New store directories are created `0700`; existing directories that are not owner-only are refused
@@ -162,27 +174,25 @@ on recovery only when the observed owner/expiry is still current.
 
 ### Testing and quality gates
 
-- Vitest: unit tests beside modules under `src/**/*.test.ts`; process-level CLI tests under
-  `tests/**/*.test.ts`; repository contract tests for Claude config/CI. Verification tests cover
-  real macOS sandbox denial checks, fail-closed absence, and structural `bwrap` invocation checks
-  (the Linux path still needs execution on a Linux host).
+- Vitest: unit tests beside modules under `src/**/*.test.ts`; process-level CLI and repository CI
+  contract tests under `tests/**/*.test.ts`. Verification tests cover real macOS sandbox denial
+  checks, fail-closed absence, and structural `bwrap` invocation checks (the Linux path still needs
+  execution on a Linux host).
 - Playwright (`pnpm test:e2e`): real browser flows against a harness server using the real runtime,
   store, integrity engine, workspace snapshots, SSE and UI with a deterministic verification-command
   double; Axe accessibility scans in light/dark themes and dialog states.
 - `pnpm check` runs Prettier check, ESLint (zero warnings), TypeScript 7 typecheck for app/tests and
   `tsconfig.e2e.json`, Vitest, production build (with UI copy), and `pnpm smoke:build` serving dist.
 
-## 2. Future external integrations (not implemented)
+## 2. Night Shift integration
 
-The following conceptual boundaries remain **not implemented** and must not receive placeholder
-adapters or speculative configuration without a dedicated slice, ADR and threat-model update:
+ADR-0009 defines the implemented Omega + Tirion + SonarQube slice. Two tool-less Omega agents select a
+validated issue and write the evidence report; host-owned tools fetch SonarQube data, supervise Tirion,
+and invoke the independent Proofrail verifier. Synchronous full checkpoints and a file tool journal are
+stored under a stable shift directory. A real child-process SIGKILL test proves completed-superstep
+resume, while the watch loop supplies sequential unattended execution and heartbeat logs.
 
-- Failed CI ingestion from GitHub (webhooks/API/monitoring) and draft PR creation/comments.
-- Omega durable orchestration for autonomous repair runs (this slice uses its own SQLite workflow,
-  leases, fencing and outbox for local verification; it is not Omega).
-- Tirion/Claude worker execution and subscription-auth verification.
-- SonarQube/Vortex integration (requires separate paid entitlement; must remain protected input and
-  fail closed when unavailable).
-
-The existing `src/domain/integrity.ts`, evidence store, approval ledger and outbox are designed to
-remain deterministic, independent verification components when those integrations are added.
+The integration does not create remote branches/PRs, approve/merge, or change quality gates. Its
+SonarQube status is the current project/main-branch snapshot, not a fresh candidate analysis. Remote
+CI ingestion, draft PR creation, and candidate SonarQube evidence remain future slices with their own
+least-privilege, idempotency, and trust-boundary design.

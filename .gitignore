@@ -12,9 +12,17 @@ coverage/
 .env.*
 !.env.example
 
-# Personal Claude Code configuration and memory
-.claude/settings.local.json
-CLAUDE.local.md
+# Night Shift local state; genuine live reports/logs can be committed as evidence
+runs/*
+!runs/README.md
+!runs/watch.jsonl
+!runs/shift_*/
+runs/shift_demo_*/
+runs/shift_*/checkpoint.json
+runs/shift_*/input.json
+runs/shift_*/memory.json*
+runs/shift_*/tool-journal.jsonl
+runs/shift_*/worker/
 
 # Logs and operating system files
 *.log

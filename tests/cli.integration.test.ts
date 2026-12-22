@@ -105,6 +105,7 @@ describe('proofrail CLI', () => {
       expect(result.stdout).toContain('Usage: proofrail <command> [options]');
       expect(result.stdout).toContain('baseline capture');
       expect(result.stdout).toContain('verify --repo');
+      expect(result.stdout).toContain('nightshift <run|watch|demo>');
       expect(result.stdout).not.toContain('No product workflows are implemented');
     }
   });
@@ -435,6 +436,36 @@ describe('proofrail CLI', () => {
       repo.cleanup();
       await fs.rm(storeDir, { recursive: true, force: true });
     }
+  });
+
+  it('runs the keyless Night Shift pull-the-plug demo through the CLI', async () => {
+    const dir = createTestDir('proofrail-nightshift-cli-');
+    try {
+      const result = run([
+        'nightshift',
+        'demo',
+        '--dir',
+        dir,
+        '--shift-id',
+        'shift_cli_demo',
+        '--json',
+      ]);
+      expect(result.status, result.stderr).toBe(0);
+      const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+      expect(parsed['crash']).toMatchObject({ signal: 'SIGKILL' });
+      expect(parsed['counts']).toEqual({ fetch: 1, triage: 1, repair: 2, verify: 1, report: 1 });
+      expect(parsed['outcome']).toMatchObject({ mode: 'demo', status: 'completed' });
+      expect(existsSync(join(dir, 'shift_cli_demo', 'morning-report.md'))).toBe(true);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a live Night Shift run without repository and command arguments', () => {
+    const result = run(['nightshift', 'run']);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('Live run requires --repo');
+    expect(result.stderr).toContain('Usage: proofrail nightshift');
   });
 
   it('serves the real dashboard and API and shuts down gracefully on SIGTERM', async () => {

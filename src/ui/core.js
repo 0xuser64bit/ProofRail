@@ -429,18 +429,24 @@ export async function copyText(text) {
   } catch {
     // Fall through to the selection-based fallback.
   }
+  const previousFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let area = null;
   try {
-    const area = document.createElement('textarea');
+    area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
     area.className = 'clipboard-helper';
     document.body.append(area);
     area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    area?.remove();
+    if (previousFocus !== null && previousFocus.isConnected) {
+      previousFocus.focus({ preventScroll: true });
+    }
   }
 }
 

@@ -5,10 +5,10 @@
 
 ## Context
 
-ADR-0006 deferred external integrations (Omega, Tirion, GitHub, SonarQube/Vortex) because their
-auth, entitlement and trust boundaries were unresolved. The repository only contained a run-once
-shell. The product needed a real, self-contained slice that demonstrates and enforces the core
-invariants without paid services, credentials or external APIs:
+External integrations (Omega, Tirion, GitHub, SonarQube/Vortex) were deferred because their auth,
+entitlement and trust boundaries were unresolved. The repository only contained a run-once shell.
+The product needed a real, self-contained slice that demonstrates and enforces the core invariants
+without paid services, credentials or external APIs:
 
 - trusted baselines, deterministic test-integrity rules and human approval boundaries;
 - independent verification of untrusted repository commands with fail-closed confinement;
@@ -19,8 +19,8 @@ invariants without paid services, credentials or external APIs:
 
 1. **Persistence:** use Node 26 built-in `node:sqlite` (no new runtime dependency) in an
    owner-only local store directory (`PROOFRAIL_STORE_DIR`, default `.proofrail`). Schema v1 stores
-   repositories, baseline manifests/files, runs/steps, append-only evidence/approvals, outbox,
-   artifacts and SSE events in WAL mode with prepared statements and transactions.
+   repositories, baseline manifests/files, runs/steps, hashed per-attempt evidence, append-only human
+   decisions, outbox, artifacts and SSE events in WAL mode with prepared statements and transactions.
 2. **Workflow:** implement a local durable run processor (not Omega) with atomic claims, lease
    tokens/fencing on every write, heartbeat renewal, cancellation, graceful release and
    crash recovery that only reclaims expired leases or dead/unparseable owner PIDs. Promotion uses a
@@ -40,8 +40,7 @@ invariants without paid services, credentials or external APIs:
    SSE with replay/caps/cross-process store polling, digest-verified artifact serving, and a
    framework-free accessible dashboard (`src/ui/`) tested with Playwright + Axe.
 6. **Evidence/handoffs:** local draft bundles (`draft-pr.md`, `evidence.json`, `candidate.patch`)
-   only. No automatic approval, merge or remote PR creation. External integrations remain deferred
-   under ADR-0006.
+   only. No automatic approval, merge or remote PR creation. External integrations remain deferred.
 7. **Dependencies:** add only dev-time `@playwright/test` + `@axe-core/playwright` for browser
    regression/accessibility tests; runtime dependencies remain `pino` and `zod`.
 
@@ -56,10 +55,10 @@ invariants without paid services, credentials or external APIs:
   copies root `node_modules` only; submodules are not materialized; custom stores inside target
   repositories must be gitignored; external worker/orchestration/GitHub/SonarQube slices still
   require their ADRs and threat-model gates from `docs/security/threat-model.md`.
-- **Supersedes:** nothing. ADR-0006's deferral of external integrations remains in effect.
+- **Supersedes:** nothing.
 
 ## References
 
-- ADR-0006, `docs/product/brief.md`, `docs/architecture/overview.md`, `docs/security/threat-model.md`
+- `docs/architecture/overview.md`, `docs/security/threat-model.md`
 - Node `node:sqlite`, macOS `sandbox-exec`, bubblewrap (`bwrap`) documentation
 - Playwright and axe-core Playwright documentation
