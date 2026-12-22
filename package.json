@@ -23,6 +23,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "sonar": "npx --yes @sonar/scan",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "nightshift:demo": "node src/main.ts nightshift demo --json",

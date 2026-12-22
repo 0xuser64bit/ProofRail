@@ -68,7 +68,17 @@ slice.
    also works when Ollama is running. Copy `.env.example` to `.env`, set `SONAR_PROJECT_KEY`, and add
    `SONAR_TOKEN` only if the project requires it. Never commit `.env`.
 
-6. Make the target repository available locally and use its real verification command. Proofrail
+6. For SonarCloud analysis, generate coverage and run the configured scanner:
+
+   ```sh
+   pnpm test:coverage
+   pnpm sonar
+   ```
+
+   The scanner reads `sonar-project.properties` and `SONAR_TOKEN` from the environment. Do not disable
+   or weaken the project's quality gate to make a run pass.
+
+7. Make the target repository available locally and use its real verification command. Proofrail
    requires macOS `sandbox-exec` or Linux `bubblewrap`; verification fails closed without one.
 
 ## Keyless pull-the-plug proof
@@ -97,8 +107,9 @@ node --env-file=.env src/main.ts nightshift run \
 ```
 
 Or export the environment and use `pnpm nightshift:run ...`. The command prints the shift id and report
-path. Review the generated Proofrail run through the normal dashboard/CLI. Only a human can approve it;
-only an approved run can generate a local draft bundle.
+path. If SonarQube has no eligible open issues, the shift ends honestly as `no_action` without calling
+Tirion or verification. Review any generated Proofrail run through the normal dashboard/CLI. Only a
+human can approve it; only an approved run can generate a local draft bundle.
 
 To resume a crashed shift:
 

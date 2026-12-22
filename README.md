@@ -136,12 +136,15 @@ For live setup, watch mode, resume commands, evidence layout, and the submission
 Code subscription sign-in without an API key; `ollama:<model>` is supported as a local alternative. The workflow reads the current SonarQube project gate; it does
 **not** claim that an uncommitted candidate passed a fresh SonarQube analysis.
 
-The owner must still make GitHub public, configure Tirion/model access, import SonarQube Cloud, confirm
-the unchanged event gate passes on `main`, complete a genuine continuous six-hour live watch, record a
-video of at most three minutes, and submit the feedback form. Earlier control-plane development used
-Claude Code/OpenCode; this integration session used OpenCode. Tirion 0.5.0.983 also completed a real
-headless README review through the existing Claude Pro route (subscription-covered, no approval bypass).
-The live worker still needs its provider/model route configured as documented.
+The repository is public, SonarQube Cloud project `0xuser64bit_ProofRail` is connected, and the
+unchanged gate passes on `main` with real coverage. A real live Night Shift has completed against
+SonarQube and the local Claude Code model route; when the project has zero open issues it correctly
+ends as `no_action` rather than inventing a repair. Earlier control-plane development used
+Claude Code/OpenCode; this integration session used OpenCode. Tirion 0.5.0.983 completed a real
+headless review through the existing Claude Pro route (subscription-covered, no approval bypass).
+
+The owner must still complete a genuine continuous six-hour live watch, record a video of at most three
+minutes, and submit the feedback form.
 
 ## Known limitations
 
