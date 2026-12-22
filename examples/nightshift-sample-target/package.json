@@ -1,0 +1,8 @@
+{
+  "name": "proofrail-sample-target",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
