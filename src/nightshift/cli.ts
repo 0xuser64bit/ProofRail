@@ -4,14 +4,14 @@ import { resolve } from 'node:path';
 import type { AppConfig } from '../config/env.ts';
 import { resolveRepositoryRoot } from '../domain/git.ts';
 import { loadNightshiftConfig, type NightshiftConfig } from './config.ts';
-import { runCrashRecoveryDemo } from './demo.ts';
+import { runCrashRecoveryDemo, type CrashRecoveryDemoResult } from './demo.ts';
 import { createShiftJournal } from './journal.ts';
 import { createNightshiftModel } from './model.ts';
 import { runWatchLoop } from './schedule.ts';
 import { createSonarClient } from './sonar.ts';
 import { runProofrailVerification } from './verify.ts';
 import { runTirionRepair } from './worker.ts';
-import { runNightshift } from './workflow.ts';
+import { runNightshift, type NightshiftDependencies } from './workflow.ts';
 import type { NightshiftOutcome } from './types.ts';
 
 export const NIGHTSHIFT_USAGE = [
@@ -91,23 +91,31 @@ function newShiftId(): string {
   return `shift_${new Date().toISOString().replaceAll(/[^0-9]/g, '')}_${randomBytes(3).toString('hex')}`;
 }
 
-async function runLiveShift(
+export interface LiveShiftOverrides {
+  readonly model?: NightshiftDependencies['model'];
+  readonly sonar?: NightshiftDependencies['sonar'];
+  readonly repair?: NightshiftDependencies['repair'];
+  readonly verify?: NightshiftDependencies['verify'];
+}
+
+export async function runLiveShift(
   config: NightshiftConfig,
   shiftId: string,
   signal?: AbortSignal,
+  overrides: LiveShiftOverrides = {},
 ): Promise<NightshiftOutcome> {
   const repository = await resolveRepositoryRoot(config.repository);
   const runsDir = resolve(config.runsDir);
   const journal = await createShiftJournal({ runsDir, shiftId, mode: 'live' });
-  const model = createNightshiftModel(config.model, {
-    claudeCommand: config.claudeCommand,
-    claudeTimeoutMs: config.claudeTimeoutSeconds * 1000,
-  });
-  return await runNightshift({
-    model,
-    journal,
-    sonar: createSonarClient(config.sonar),
-    repair: (order, repairInput) =>
+  const model =
+    overrides.model ??
+    createNightshiftModel(config.model, {
+      claudeCommand: config.claudeCommand,
+      claudeTimeoutMs: config.claudeTimeoutSeconds * 1000,
+    });
+  const repair: NightshiftDependencies['repair'] =
+    overrides.repair ??
+    ((order, repairInput) =>
       runTirionRepair(order, {
         command: config.tirionCommand,
         repository: repairInput.repository,
@@ -119,11 +127,19 @@ async function runLiveShift(
           : {}),
         ...(config.tirionModel !== undefined ? { model: config.tirionModel } : {}),
         ...(signal !== undefined ? { signal } : {}),
-      }),
-    verify: (verificationInput) =>
+      }));
+  const verify: NightshiftDependencies['verify'] =
+    overrides.verify ??
+    ((verificationInput) =>
       runProofrailVerification(verificationInput, {
         ...(signal !== undefined ? { signal } : {}),
-      }),
+      }));
+  return await runNightshift({
+    model,
+    journal,
+    sonar: overrides.sonar ?? createSonarClient(config.sonar),
+    repair,
+    verify,
     input: {
       repository,
       verifyCommand: config.verifyCommand,
@@ -158,12 +174,28 @@ function liveConfig(env: NodeJS.ProcessEnv, base: AppConfig, args: ParsedArgs): 
   });
 }
 
+export interface NightshiftCommandOverrides {
+  readonly runLive?: (
+    config: NightshiftConfig,
+    shiftId: string,
+    signal?: AbortSignal,
+  ) => Promise<NightshiftOutcome>;
+  readonly runDemo?: (options: {
+    readonly runsDir: string;
+    readonly shiftId: string;
+  }) => Promise<CrashRecoveryDemoResult>;
+}
+
 export async function runNightshiftCommand(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   base: AppConfig,
+  overrides: NightshiftCommandOverrides = {},
 ): Promise<NightshiftCommandResult> {
   const [action, ...rest] = argv;
+  if (action === '--help' || action === '-h') {
+    return { code: 0, json: false, message: NIGHTSHIFT_USAGE };
+  }
   let args: ParsedArgs;
   try {
     args = parseNightshiftArgs(rest);
@@ -179,7 +211,7 @@ export async function runNightshiftCommand(
     }
     const runsDir = resolve(args.values.get('dir') ?? env['PROOFRAIL_RUNS_DIR'] ?? 'runs');
     const shiftId = args.values.get('shift-id') ?? `shift_demo_${Date.now()}`;
-    const result = await runCrashRecoveryDemo({ runsDir, shiftId });
+    const result = await (overrides.runDemo ?? runCrashRecoveryDemo)({ runsDir, shiftId });
     return {
       code: 0,
       json: args.json,
@@ -209,13 +241,18 @@ export async function runNightshiftCommand(
   try {
     config = liveConfig(env, base, args);
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Live run requires')) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('Live run requires') ||
+        error.message.startsWith('--interval must be'))
+    ) {
       return usageError(error.message, args.json);
     }
     throw error;
   }
+  const runLive = overrides.runLive ?? runLiveShift;
   if (action === 'run') {
-    const outcome = await runLiveShift(config, args.values.get('resume') ?? newShiftId());
+    const outcome = await runLive(config, args.values.get('resume') ?? newShiftId());
     return {
       code: outcome.status === 'failed' ? 1 : 0,
       json: args.json,
@@ -235,8 +272,7 @@ export async function runNightshiftCommand(
     await runWatchLoop({
       intervalMs: config.intervalSeconds * 1000,
       signal: controller.signal,
-      run: (signal) =>
-        runLiveShift(config, newShiftId(), signal).then((outcome) => outcome.shiftId),
+      run: (signal) => runLive(config, newShiftId(), signal).then((outcome) => outcome.shiftId),
       record: async (event, detail = {}) => {
         await fs.appendFile(
           resolve(runsDir, 'watch.jsonl'),

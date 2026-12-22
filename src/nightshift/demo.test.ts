@@ -2,6 +2,7 @@ import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
+import { createShiftJournal } from './journal.ts';
 import { runCrashRecoveryDemo } from './demo.ts';
 
 describe('runCrashRecoveryDemo', () => {
@@ -22,6 +23,26 @@ describe('runCrashRecoveryDemo', () => {
 
       const second = await runCrashRecoveryDemo({ runsDir: root, shiftId: 'shift_demo_second' });
       expect(second.counts).toEqual({ fetch: 1, triage: 1, repair: 2, verify: 1, report: 1 });
+
+      const existing = await createShiftJournal({
+        runsDir: root,
+        shiftId: 'shift_demo_existing',
+        mode: 'demo',
+      });
+      await existing.saveCheckpoint({
+        id: 'checkpoint-existing',
+        phase: 'after_superstep',
+        superstep: 0,
+        createdAt: new Date().toISOString(),
+        completedNodeIds: [],
+        scheduledNodeIds: [],
+        matchedEdgeIds: [],
+        nextNodeIds: [],
+        state: {},
+      });
+      await expect(
+        runCrashRecoveryDemo({ runsDir: root, shiftId: 'shift_demo_existing' }),
+      ).rejects.toThrow('already has a checkpoint');
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

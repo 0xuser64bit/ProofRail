@@ -59,6 +59,46 @@ describe('Claude Code Omega model provider', () => {
     expect(provider.id).toBe('claude-code:sonnet');
   });
 
+  it('covers malformed, missing, and non-success Claude responses', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'proofrail-claude-model-'));
+    try {
+      const cases = [
+        {
+          script: `process.stdout.write('not json');`,
+          message: 'invalid JSON',
+        },
+        {
+          script: `process.stdout.write(JSON.stringify({ is_error: 'yes' }));`,
+          message: 'invalid result',
+        },
+        {
+          script: `process.stdout.write(JSON.stringify({ subtype: 'success' }));`,
+          message: 'no result',
+        },
+        {
+          script: `process.stderr.write('provider unavailable'); process.exit(2);`,
+          message: 'provider unavailable',
+        },
+      ];
+      for (const [index, entry] of cases.entries()) {
+        const script = join(root, `fake-claude-${String(index)}.mjs`);
+        await fs.writeFile(script, entry.script);
+        const provider = createClaudeCodeProvider({
+          id: 'claude-code:sonnet',
+          model: 'sonnet',
+          command: process.execPath,
+          commandArgs: [script],
+          timeoutMs: 10_000,
+        });
+        await expect(provider.generate(request())).rejects.toThrow(entry.message);
+      }
+      expect(() => createNightshiftModel('claude-code:')).toThrow('requires a model name');
+      expect(createNightshiftModel('ollama:model')).toBeDefined();
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed when Claude reports an error', async () => {
     const root = mkdtempSync(join(tmpdir(), 'proofrail-claude-model-'));
     const script = join(root, 'fake-claude.mjs');

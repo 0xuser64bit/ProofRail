@@ -59,6 +59,67 @@ describe('runProofrailVerification', () => {
     }
   });
 
+  it('rejects invalid run evidence and propagates nonzero CLI exits', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'proofrail-verify-invalid-'));
+    const invalid = join(root, 'invalid.mjs');
+    const nonzero = join(root, 'nonzero.mjs');
+    await fs.writeFile(invalid, `process.stdout.write(JSON.stringify({}));`);
+    await fs.writeFile(
+      nonzero,
+      `process.stdout.write(JSON.stringify({ id: 'run_123', status: 'failed', verificationStatus: 'failed' })); process.exitCode = 2;`,
+    );
+    try {
+      await expect(
+        runProofrailVerification(
+          {
+            repository: root,
+            verifyCommand: 'true',
+            storeDir: join(root, 'store'),
+            timeoutSeconds: 10,
+          },
+          { entrypoint: invalid },
+        ),
+      ).rejects.toThrow('invalid run evidence');
+      await expect(
+        runProofrailVerification(
+          {
+            repository: root,
+            verifyCommand: 'true',
+            storeDir: join(root, 'store'),
+            timeoutSeconds: 10,
+          },
+          { entrypoint: nonzero },
+        ),
+      ).resolves.toMatchObject({ exitCode: 2, run: { status: 'failed' } });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('kills the verifier when aborted during execution', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'proofrail-verify-abort-mid-'));
+    const script = join(root, 'hang.mjs');
+    await fs.writeFile(script, `setInterval(() => {}, 1000);`);
+    const controller = new AbortController();
+    const pending = runProofrailVerification(
+      {
+        repository: root,
+        verifyCommand: 'true',
+        storeDir: join(root, 'store'),
+        timeoutSeconds: 10,
+      },
+      { entrypoint: script, signal: controller.signal },
+    );
+    setTimeout(() => {
+      controller.abort();
+    }, 20);
+    try {
+      await expect(pending).rejects.toThrow('aborted');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed on malformed CLI output', async () => {
     const root = mkdtempSync(join(tmpdir(), 'proofrail-verify-adapter-'));
     const script = join(root, 'fixture.mjs');

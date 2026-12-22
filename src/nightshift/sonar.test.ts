@@ -121,6 +121,18 @@ describe('parseWorkOrder', () => {
     expect(order).toMatchObject({ issueKey: 'issue-1', path: 'src/example.ts' });
   });
 
+  it('accepts a fenced JSON work order and rejects invalid work-order shapes', () => {
+    const issues = [{ ...issue, path: 'src/example.ts' }];
+    const fenced = [
+      '```json',
+      JSON.stringify({ issueKey: 'issue-1', summary: 'Fix it', rationale: 'Small fix' }),
+      '```',
+    ].join('\n');
+    expect(parseWorkOrder(fenced, issues)).toMatchObject({ issueKey: 'issue-1' });
+    expect(() => parseWorkOrder('```json\n```', issues)).toThrow('valid JSON');
+    expect(() => parseWorkOrder('{"issueKey":"issue-1"}', issues)).toThrow('invalid work order');
+  });
+
   it('rejects unknown issues and malformed model output', () => {
     expect(() =>
       parseWorkOrder('{"issueKey":"other","summary":"x","rationale":"y"}', [

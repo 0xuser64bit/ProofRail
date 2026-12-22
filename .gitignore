@@ -5,6 +5,7 @@ node_modules/
 dist/
 coverage/
 .vitest/
+.scannerwork/
 *.tsbuildinfo
 
 # Local environment files
