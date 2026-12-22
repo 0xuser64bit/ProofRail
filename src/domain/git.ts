@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT_MS = 30_000;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+export const GIT_BINARY = '/usr/bin/git';
 
 export class GitError extends Error {
   readonly code: string;
@@ -56,7 +57,7 @@ export async function runGit(
 ): Promise<{ readonly stdout: Buffer; readonly stderr: Buffer; readonly exitCode: number }> {
   try {
     const result = await execFileAsync(
-      'git',
+      GIT_BINARY,
       [
         '-C',
         root,
@@ -312,7 +313,7 @@ export class GitBlobReader {
 
   constructor(root: string) {
     this.child = spawn(
-      'git',
+      GIT_BINARY,
       ['-C', root, '-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', 'cat-file', '--batch'],
       {
         stdio: ['pipe', 'pipe', 'ignore'],

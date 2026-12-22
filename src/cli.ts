@@ -3,7 +3,7 @@ import { resolve, basename } from 'node:path';
 import { promisify } from 'node:util';
 import { APP_NAME, APP_VERSION } from './app-info.ts';
 import { ConfigurationError, loadConfig, type AppConfig } from './config/env.ts';
-import { GitError, resolveCommit, resolveRepositoryRoot } from './domain/git.ts';
+import { GIT_BINARY, GitError, resolveCommit, resolveRepositoryRoot } from './domain/git.ts';
 import { captureGitManifest } from './domain/manifest.ts';
 import { suggestVerifyCommand } from './domain/repo-inspect.ts';
 import { createLogger } from './logging/logger.ts';
@@ -515,7 +515,7 @@ async function doctorCommand(args: readonly string[], config: AppConfig): Promis
   const sandbox = detectSandbox();
   let gitVersion: string | null;
   try {
-    const result = await execFileAsync('git', ['--version'], {
+    const result = await execFileAsync(GIT_BINARY, ['--version'], {
       timeout: 2000,
       encoding: 'utf8',
       env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },

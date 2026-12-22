@@ -156,10 +156,22 @@ export function createSonarClient(
   };
 }
 
+function stripJsonFence(raw: string): string {
+  let text = raw.trim();
+  if (text.startsWith('```')) {
+    const newline = text.indexOf('\n');
+    text = newline === -1 ? text.slice(3) : text.slice(newline + 1);
+  }
+  if (text.endsWith('```')) {
+    text = text.slice(0, -3);
+  }
+  return text.trim();
+}
+
 export function parseWorkOrder(raw: string, issues: readonly SonarIssue[]): RepairWorkOrder {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')) as unknown;
+    parsed = JSON.parse(stripJsonFence(raw)) as unknown;
   } catch {
     throw new Error('Triage agent did not return valid JSON');
   }

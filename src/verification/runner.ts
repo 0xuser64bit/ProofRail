@@ -93,7 +93,7 @@ export interface RunVerificationOptions {
 let cachedGitVersion: Promise<string | null> | undefined;
 
 async function readGitVersion(): Promise<string | null> {
-  cachedGitVersion ??= execFileAsync('git', ['--version'], {
+  cachedGitVersion ??= execFileAsync('/usr/bin/git', ['--version'], {
     timeout: 2000,
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },

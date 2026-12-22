@@ -37,7 +37,7 @@ export function createTestGitRepo(
   };
 
   const git = (args: readonly string[]): string =>
-    execFileSync('git', ['-C', root, ...args], {
+    execFileSync('/usr/bin/git', ['-C', root, ...args], {
       env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

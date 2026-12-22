@@ -1,10 +1,11 @@
-import { promises as fs } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { promises as fs, mkdirSync, realpathSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentWorkflowCheckpoint, JsonValue } from '@future-agi/omega-core';
 
 const SHIFT_ID = /^shift_[A-Za-z0-9_-]{1,100}$/;
+const FILE_NAME = /^[A-Za-z0-9._-]{1,160}$/;
 const checkpointSchema = z.custom<AgentWorkflowCheckpoint>((value) => {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -35,8 +36,42 @@ export interface ShiftJournal {
   writeSummary(summary: JsonValue): Promise<void>;
 }
 
-async function atomicWrite(path: string, content: string): Promise<void> {
-  const temporary = `${path}.${randomBytes(4).toString('hex')}.tmp`;
+function safePath(baseDir: string, name: string): string {
+  if (!FILE_NAME.test(name) || name === '.' || name === '..') {
+    throw new Error('Invalid journal file name');
+  }
+  const canonicalBase = realpathSync(baseDir);
+  const candidate = join(canonicalBase, name);
+  const resolvedCandidate = resolve(candidate);
+  if (
+    resolvedCandidate !== canonicalBase &&
+    !resolvedCandidate.startsWith(`${canonicalBase}${sep}`)
+  ) {
+    throw new Error('Journal path escapes its allowed directory');
+  }
+  return resolvedCandidate;
+}
+
+function safeDirectory(baseDir: string, name: string): string {
+  if (!SHIFT_ID.test(name)) {
+    throw new Error('Invalid shift id');
+  }
+  const canonicalBase = realpathSync(baseDir);
+  const candidate = join(canonicalBase, name);
+  if (!candidate.startsWith(`${canonicalBase}${sep}`)) {
+    throw new Error('Invalid shift directory');
+  }
+  mkdirSync(candidate, { recursive: true, mode: 0o700 });
+  const canonicalCandidate = realpathSync(candidate);
+  if (!canonicalCandidate.startsWith(`${canonicalBase}${sep}`)) {
+    throw new Error('Shift directory escapes its allowed root');
+  }
+  return canonicalCandidate;
+}
+
+async function atomicWrite(directory: string, filename: string, content: string): Promise<void> {
+  const path = safePath(directory, filename);
+  const temporary = safePath(directory, `${filename}.${randomBytes(4).toString('hex')}.tmp`);
   await fs.writeFile(temporary, content, { mode: 0o600 });
   await fs.rename(temporary, path);
 }
@@ -50,13 +85,8 @@ export async function createShiftJournal(options: {
     throw new Error('Invalid shift id');
   }
   const runsRoot = resolve(options.runsDir);
-  const directory = join(runsRoot, options.shiftId);
-  if (!directory.startsWith(`${runsRoot}/`)) {
-    throw new Error('Invalid shift directory');
-  }
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  const checkpointPath = join(directory, 'checkpoint.json');
-  const inputPath = join(directory, 'input.json');
+  await fs.mkdir(runsRoot, { recursive: true, mode: 0o700 });
+  const directory = safeDirectory(runsRoot, options.shiftId);
 
   const record = async (event: string, detail: Record<string, unknown> = {}): Promise<void> => {
     const line = JSON.stringify({
@@ -66,7 +96,7 @@ export async function createShiftJournal(options: {
       event,
       ...detail,
     });
-    await fs.appendFile(join(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
+    await fs.appendFile(safePath(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
   };
 
   return {
@@ -75,14 +105,14 @@ export async function createShiftJournal(options: {
     mode: options.mode,
     record,
     async saveInput(input): Promise<void> {
-      await atomicWrite(inputPath, `${JSON.stringify(input, null, 2)}\n`);
+      await atomicWrite(directory, 'input.json', `${JSON.stringify(input, null, 2)}\n`);
     },
     async readInput(): Promise<JsonValue> {
-      const raw = await fs.readFile(inputPath, 'utf8');
+      const raw = await fs.readFile(safePath(directory, 'input.json'), 'utf8');
       return JSON.parse(raw) as JsonValue;
     },
     async saveCheckpoint(checkpoint): Promise<void> {
-      await atomicWrite(checkpointPath, `${JSON.stringify(checkpoint, null, 2)}\n`);
+      await atomicWrite(directory, 'checkpoint.json', `${JSON.stringify(checkpoint, null, 2)}\n`);
       await record('workflow.checkpointed', {
         checkpointId: checkpoint.id,
         phase: checkpoint.phase,
@@ -94,7 +124,7 @@ export async function createShiftJournal(options: {
     async readCheckpoint(): Promise<AgentWorkflowCheckpoint | null> {
       let raw: string;
       try {
-        raw = await fs.readFile(checkpointPath, 'utf8');
+        raw = await fs.readFile(safePath(directory, 'checkpoint.json'), 'utf8');
       } catch (error) {
         if (
           typeof error === 'object' &&
@@ -119,10 +149,10 @@ export async function createShiftJournal(options: {
       return result.data;
     },
     async writeReport(markdown): Promise<void> {
-      await atomicWrite(join(directory, 'morning-report.md'), markdown);
+      await atomicWrite(directory, 'morning-report.md', markdown);
     },
     async writeSummary(summary): Promise<void> {
-      await atomicWrite(join(directory, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
+      await atomicWrite(directory, 'summary.json', `${JSON.stringify(summary, null, 2)}\n`);
     },
   };
 }

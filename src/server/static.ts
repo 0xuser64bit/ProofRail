@@ -31,7 +31,7 @@ export function loadStaticAssets(uiDir: string): StaticAssets {
   const entries = readdirSync(uiDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && SAFE_FILENAME.test(entry.name))
     .map((entry) => entry.name)
-    .sort();
+    .sort((left, right) => left.localeCompare(right));
   if (!entries.includes('index.html')) {
     throw new Error('UI asset directory is missing index.html');
   }
