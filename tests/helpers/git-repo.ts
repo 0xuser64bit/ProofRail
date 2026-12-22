@@ -29,7 +29,7 @@ export function createTestGitRepo(
   mkdirSync(home, { recursive: true });
 
   const env: NodeJS.ProcessEnv = {
-    PATH: process.env['PATH'] ?? '/usr/bin:/bin',
+    PATH: '/usr/bin:/bin',
     HOME: home,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',

@@ -211,7 +211,7 @@ export function parseTestFile(content: string, relativePath: string): TestFileMe
 
   return {
     parseable: true,
-    titles: titles.sort(),
+    titles: titles.sort((left, right) => left.localeCompare(right)),
     assertions,
     skips,
     focuses,
@@ -254,7 +254,7 @@ export function verificationScripts(
   scripts: Readonly<Record<string, string>>,
 ): Record<string, string> {
   const selected: Record<string, string> = {};
-  for (const key of Object.keys(scripts).sort()) {
+  for (const key of Object.keys(scripts).sort((left, right) => left.localeCompare(right))) {
     if (VERIFICATION_SCRIPT_KEY.test(key)) {
       const value = scripts[key];
       if (value !== undefined) {

@@ -23,7 +23,7 @@ export class GitError extends Error {
 
 function gitEnv(): NodeJS.ProcessEnv {
   return {
-    PATH: process.env['PATH'] ?? '/usr/bin:/bin',
+    PATH: '/usr/bin:/bin',
     HOME: process.env['HOME'] ?? '/nonexistent',
     LC_ALL: 'C',
     GIT_TERMINAL_PROMPT: '0',
@@ -220,7 +220,7 @@ export async function listUntrackedPaths(root: string): Promise<string[]> {
     .toString('utf8')
     .split('\0')
     .filter((record) => record.length > 0)
-    .sort();
+    .sort((left, right) => left.localeCompare(right));
 }
 
 export async function listWorkingTreePaths(root: string): Promise<string[]> {
@@ -237,7 +237,7 @@ export async function listWorkingTreePaths(root: string): Promise<string[]> {
       paths.add(record);
     }
   }
-  return [...paths].sort();
+  return [...paths].sort((left, right) => left.localeCompare(right));
 }
 
 class AsyncByteReader {
