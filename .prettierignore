@@ -6,4 +6,5 @@ pnpm-lock.yaml
 test-results/
 playwright-report/
 .proofrail/
+runs/
 playwright/.cache/
