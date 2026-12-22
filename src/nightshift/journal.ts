@@ -36,32 +36,28 @@ export interface ShiftJournal {
   writeSummary(summary: JsonValue): Promise<void>;
 }
 
-function safePath(baseDir: string, name: string): string {
+function safeExistingPath(baseDir: string, name: string): string {
   if (!FILE_NAME.test(name) || name === '.' || name === '..') {
     throw new Error('Invalid journal file name');
   }
   const canonicalBase = realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
-  let resolvedCandidate: string;
-  try {
-    resolvedCandidate = realpathSync(candidate);
-  } catch (error) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 'ENOENT'
-    ) {
-      const canonicalParent = realpathSync(dirname(candidate));
-      resolvedCandidate = join(canonicalParent, basename(candidate));
-    } else {
-      throw error;
-    }
+  const resolvedCandidate = realpathSync(candidate);
+  if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
+    throw new Error('Journal path escapes its allowed directory');
   }
-  if (
-    resolvedCandidate !== canonicalBase &&
-    !resolvedCandidate.startsWith(`${canonicalBase}${sep}`)
-  ) {
+  return resolvedCandidate;
+}
+
+function safeWritePath(baseDir: string, name: string): string {
+  if (!FILE_NAME.test(name) || name === '.' || name === '..') {
+    throw new Error('Invalid journal file name');
+  }
+  const canonicalBase = realpathSync(baseDir);
+  const candidate = join(canonicalBase, name);
+  const canonicalParent = realpathSync(dirname(candidate));
+  const resolvedCandidate = join(canonicalParent, basename(candidate));
+  if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
     throw new Error('Journal path escapes its allowed directory');
   }
   return resolvedCandidate;
@@ -72,7 +68,7 @@ function safeDirectory(baseDir: string, name: string): string {
     throw new Error('Invalid shift id');
   }
   const canonicalBase = realpathSync(baseDir);
-  const candidate = safePath(canonicalBase, name);
+  const candidate = join(canonicalBase, name);
   mkdirSync(candidate, { recursive: true, mode: 0o700 });
   const canonicalCandidate = realpathSync(candidate);
   if (!canonicalCandidate.startsWith(`${canonicalBase}${sep}`)) {
@@ -82,8 +78,8 @@ function safeDirectory(baseDir: string, name: string): string {
 }
 
 async function atomicWrite(directory: string, filename: string, content: string): Promise<void> {
-  const path = safePath(directory, filename);
-  const temporary = safePath(directory, `${filename}.${randomBytes(4).toString('hex')}.tmp`);
+  const path = safeWritePath(directory, filename);
+  const temporary = safeWritePath(directory, `${filename}.${randomBytes(4).toString('hex')}.tmp`);
   await fs.writeFile(temporary, content, { mode: 0o600 });
   await fs.rename(temporary, path);
 }
@@ -109,7 +105,7 @@ export async function createShiftJournal(options: {
       event,
       ...detail,
     });
-    await fs.appendFile(safePath(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
+    await fs.appendFile(safeWritePath(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
   };
 
   return {
@@ -121,7 +117,7 @@ export async function createShiftJournal(options: {
       await atomicWrite(directory, 'input.json', `${JSON.stringify(input, null, 2)}\n`);
     },
     async readInput(): Promise<JsonValue> {
-      const raw = await fs.readFile(safePath(directory, 'input.json'), 'utf8');
+      const raw = await fs.readFile(safeExistingPath(directory, 'input.json'), 'utf8');
       return JSON.parse(raw) as JsonValue;
     },
     async saveCheckpoint(checkpoint): Promise<void> {
@@ -137,7 +133,7 @@ export async function createShiftJournal(options: {
     async readCheckpoint(): Promise<AgentWorkflowCheckpoint | null> {
       let raw: string;
       try {
-        raw = await fs.readFile(safePath(directory, 'checkpoint.json'), 'utf8');
+        raw = await fs.readFile(safeExistingPath(directory, 'checkpoint.json'), 'utf8');
       } catch (error) {
         if (
           typeof error === 'object' &&
