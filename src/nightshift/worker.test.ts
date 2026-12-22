@@ -59,6 +59,30 @@ describe('runTirionRepair', () => {
     }
   });
 
+  it('allows Tirion to write its session storage outside the target repository', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-worker-repo-'));
+    const sessions = mkdtempSync(join(process.cwd(), '.proofrail-test-worker-sessions-'));
+    const script = join(sessions, 'worker.mjs');
+    await fs.writeFile(
+      script,
+      `import { writeFileSync } from 'node:fs'; import { join } from 'node:path'; const index = process.argv.indexOf('--session-storage-dir'); writeFileSync(join(process.argv[index + 1], 'probe'), 'ok'); process.stdout.write(JSON.stringify({ final_text: 'done', outcome: 'success' }));`,
+    );
+    try {
+      const result = await runTirionRepair(workOrder, {
+        command: process.execPath,
+        commandArgs: [script],
+        repository: root,
+        sessionsDir: sessions,
+        timeoutSeconds: 10,
+      });
+      expect(result.status).toBe('succeeded');
+      expect(await fs.readFile(join(sessions, 'tirion', 'probe'), 'utf8')).toBe('ok');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(sessions, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed when a successful process returns malformed JSON', async () => {
     const { root, script } = await fixture(`process.stdout.write('not json');`);
     try {

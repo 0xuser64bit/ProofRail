@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import {
   FileSubagentSessionStore,
@@ -60,7 +60,8 @@ export async function runTirionRepair(
   workOrder: RepairWorkOrder,
   options: TirionWorkerOptions,
 ): Promise<TirionRepairResult> {
-  await fs.mkdir(options.sessionsDir, { recursive: true, mode: 0o700 });
+  const sessionStorageDir = resolve(options.sessionsDir, 'tirion');
+  await fs.mkdir(sessionStorageDir, { recursive: true, mode: 0o700 });
   const profile = createShellSubagentProfile({
     id: 'tirion-repair-worker',
     name: 'Tirion repair worker',
@@ -89,7 +90,7 @@ export async function runTirionRepair(
       '--in-process',
       '--quiet',
       '--session-storage-dir',
-      join(options.sessionsDir, 'tirion'),
+      sessionStorageDir,
       ...(options.shiftId !== undefined
         ? ['--session-id', `nightshift-${options.shiftId}`, '--resume-existing']
         : []),
@@ -109,7 +110,11 @@ export async function runTirionRepair(
     root: options.repository,
     inheritEnv: false,
     confineShell: 'required',
-    extraWritablePaths: [join(homedir(), '.tirion')],
+    extraWritablePaths: [
+      join(homedir(), '.tirion'),
+      resolve(options.sessionsDir),
+      sessionStorageDir,
+    ],
   });
   try {
     const started = await supervisor.start({
