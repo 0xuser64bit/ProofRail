@@ -22,6 +22,9 @@ Tirion without gaining merge authority.
    repository examples using private workspace names are not consumer API evidence.
 2. Add an explicit workflow: input → SonarQube snapshot → triage agent → validated work order →
    supervised Tirion worker → independent Proofrail verification → morning-report agent → output.
+   The Omega model adapter supports `claude-code:<model>` through the local Claude Code CLI
+   (subscription sign-in, no API key, no tools), while catalog models still use
+   `createProviderFromModel`.
    The two Omega agents have no tools. Deterministic host code validates the selected issue and all
    verification claims.
 3. Persist every full checkpoint synchronously with atomic replacement under `runs/<shiftId>/`.

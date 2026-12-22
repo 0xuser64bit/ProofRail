@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { resolve } from 'node:path';
-import { createProviderFromModel } from '@future-agi/omega-core';
 import type { AppConfig } from '../config/env.ts';
 import { resolveRepositoryRoot } from '../domain/git.ts';
 import { loadNightshiftConfig, type NightshiftConfig } from './config.ts';
 import { runCrashRecoveryDemo } from './demo.ts';
 import { createShiftJournal } from './journal.ts';
+import { createNightshiftModel } from './model.ts';
 import { runWatchLoop } from './schedule.ts';
 import { createSonarClient } from './sonar.ts';
 import { runProofrailVerification } from './verify.ts';
@@ -99,7 +99,10 @@ async function runLiveShift(
   const repository = await resolveRepositoryRoot(config.repository);
   const runsDir = resolve(config.runsDir);
   const journal = await createShiftJournal({ runsDir, shiftId, mode: 'live' });
-  const model = createProviderFromModel(config.model);
+  const model = createNightshiftModel(config.model, {
+    claudeCommand: config.claudeCommand,
+    claudeTimeoutMs: config.claudeTimeoutSeconds * 1000,
+  });
   return await runNightshift({
     model,
     journal,

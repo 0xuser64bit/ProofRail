@@ -41,6 +41,7 @@ src/
     worker.ts          Omega-supervised headless Tirion process and persisted sessions.
     verify.ts          Sanitized Proofrail CLI verification adapter.
     journal.ts         Atomic checkpoints, timestamped events, reports, and summaries.
+    model.ts           Claude Code local-subscription Omega model provider.
     workflow.ts        Two-agent Omega graph, tool journal, memory, and outcome policy.
     schedule.ts        Sequential unattended watch loop with heartbeats and failure records.
     demo.ts            Keyless real-SIGKILL child-process recovery proof.

@@ -20,6 +20,8 @@ const environmentSchema = z.object({
   PROOFRAIL_TIRION_BIN: nonEmpty.default('tirion'),
   PROOFRAIL_TIRION_PROVIDER_PROFILE: nonEmpty.optional(),
   PROOFRAIL_TIRION_MODEL: nonEmpty.optional(),
+  PROOFRAIL_CLAUDE_BIN: nonEmpty.default('claude'),
+  PROOFRAIL_CLAUDE_TIMEOUT_SECONDS: seconds(1800).default(180),
   PROOFRAIL_TIRION_TIMEOUT_SECONDS: seconds(3600).default(900),
   PROOFRAIL_VERIFY_TIMEOUT_SECONDS: seconds(600).default(120),
   PROOFRAIL_SHIFT_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(1800),
@@ -42,6 +44,8 @@ export interface NightshiftConfig {
   readonly tirionCommand: string;
   readonly tirionProviderProfile?: string;
   readonly tirionModel?: string;
+  readonly claudeCommand: string;
+  readonly claudeTimeoutSeconds: number;
   readonly tirionTimeoutSeconds: number;
   readonly verificationTimeoutSeconds: number;
   readonly intervalSeconds: number;
@@ -133,6 +137,8 @@ export function loadNightshiftConfig(
     ...(result.data.PROOFRAIL_TIRION_MODEL !== undefined
       ? { tirionModel: result.data.PROOFRAIL_TIRION_MODEL }
       : {}),
+    claudeCommand: result.data.PROOFRAIL_CLAUDE_BIN,
+    claudeTimeoutSeconds: result.data.PROOFRAIL_CLAUDE_TIMEOUT_SECONDS,
     tirionTimeoutSeconds: result.data.PROOFRAIL_TIRION_TIMEOUT_SECONDS,
     verificationTimeoutSeconds: result.data.PROOFRAIL_VERIFY_TIMEOUT_SECONDS,
     intervalSeconds:

@@ -132,7 +132,8 @@ It kills a real child during repair and verifies `fetch=1`, `triage=1`, `repair=
 unattended-run evidence.
 
 For live setup, watch mode, resume commands, evidence layout, and the submission checklist, read
-[docs/nightshift.md](docs/nightshift.md). The workflow reads the current SonarQube project gate; it does
+[docs/nightshift.md](docs/nightshift.md). `OMEGA_MODEL=claude-code:sonnet` reuses the local Claude
+Code subscription sign-in without an API key; `ollama:<model>` is supported as a local alternative. The workflow reads the current SonarQube project gate; it does
 **not** claim that an uncommitted candidate passed a fresh SonarQube analysis.
 
 The owner must still make GitHub public, configure Tirion/model access, import SonarQube Cloud, confirm

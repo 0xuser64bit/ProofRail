@@ -26,6 +26,8 @@ describe('loadNightshiftConfig', () => {
       tirionCommand: 'tirion',
       tirionProviderProfile: 'claude_code',
       tirionModel: 'claude-sonnet-4-6',
+      claudeCommand: 'claude',
+      claudeTimeoutSeconds: 180,
       tirionTimeoutSeconds: 900,
       verificationTimeoutSeconds: 120,
       intervalSeconds: 1800,

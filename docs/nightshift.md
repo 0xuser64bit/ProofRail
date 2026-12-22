@@ -63,8 +63,9 @@ slice.
    PROOFRAIL_TIRION_MODEL=claude-sonnet-4-6
    ```
 
-5. Set `OMEGA_MODEL` for the Omega agents. A local Ollama model avoids hosted model charges, but must
-   be installed and running separately. Copy `.env.example` to `.env`, set `SONAR_PROJECT_KEY`, and add
+5. Set `OMEGA_MODEL` for the Omega agents. `claude-code:sonnet` reuses your local Claude Code Pro/Max
+   sign-in through Omega's CLI adapter and requires no API key. A local Ollama model (`ollama:<model>`)
+   also works when Ollama is running. Copy `.env.example` to `.env`, set `SONAR_PROJECT_KEY`, and add
    `SONAR_TOKEN` only if the project requires it. Never commit `.env`.
 
 6. Make the target repository available locally and use its real verification command. Proofrail
