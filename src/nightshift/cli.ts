@@ -106,6 +106,7 @@ export async function runLiveShift(
 ): Promise<NightshiftOutcome> {
   const repository = await resolveRepositoryRoot(config.repository);
   const runsDir = resolve(config.runsDir);
+  await fs.mkdir(runsDir, { recursive: true, mode: 0o700 });
   const journal = await createShiftJournal({ runsDir, shiftId, mode: 'live' });
   const model =
     overrides.model ??

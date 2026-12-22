@@ -1,5 +1,5 @@
 import { promises as fs, mkdirSync, realpathSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentWorkflowCheckpoint, JsonValue } from '@future-agi/omega-core';
@@ -42,7 +42,22 @@ function safePath(baseDir: string, name: string): string {
   }
   const canonicalBase = realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
-  const resolvedCandidate = resolve(candidate);
+  let resolvedCandidate: string;
+  try {
+    resolvedCandidate = realpathSync(candidate);
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    ) {
+      const canonicalParent = realpathSync(dirname(candidate));
+      resolvedCandidate = join(canonicalParent, basename(candidate));
+    } else {
+      throw error;
+    }
+  }
   if (
     resolvedCandidate !== canonicalBase &&
     !resolvedCandidate.startsWith(`${canonicalBase}${sep}`)
@@ -57,10 +72,7 @@ function safeDirectory(baseDir: string, name: string): string {
     throw new Error('Invalid shift id');
   }
   const canonicalBase = realpathSync(baseDir);
-  const candidate = join(canonicalBase, name);
-  if (!candidate.startsWith(`${canonicalBase}${sep}`)) {
-    throw new Error('Invalid shift directory');
-  }
+  const candidate = safePath(canonicalBase, name);
   mkdirSync(candidate, { recursive: true, mode: 0o700 });
   const canonicalCandidate = realpathSync(candidate);
   if (!canonicalCandidate.startsWith(`${canonicalBase}${sep}`)) {
@@ -84,9 +96,10 @@ export async function createShiftJournal(options: {
   if (!SHIFT_ID.test(options.shiftId)) {
     throw new Error('Invalid shift id');
   }
+  await Promise.resolve();
   const runsRoot = resolve(options.runsDir);
-  await fs.mkdir(runsRoot, { recursive: true, mode: 0o700 });
-  const directory = safeDirectory(runsRoot, options.shiftId);
+  const canonicalRoot = realpathSync(runsRoot);
+  const directory = safeDirectory(canonicalRoot, options.shiftId);
 
   const record = async (event: string, detail: Record<string, unknown> = {}): Promise<void> => {
     const line = JSON.stringify({
