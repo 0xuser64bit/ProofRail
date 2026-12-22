@@ -1,0 +1,17 @@
+{
+  "schema": "proofrail.nightshift.v1",
+  "shiftId": "shift_20261222154806773_15a426",
+  "mode": "live",
+  "status": "completed",
+  "startedAt": "2026-12-22T15:48:06.785Z",
+  "finishedAt": "2026-12-22T15:48:40.808Z",
+  "workOrder": {
+    "issueKey": "AaKeQpLeIQGme875Co6h",
+    "path": "src/example.ts",
+    "summary": "In src/example.ts at line 2, add a compare function to the default sort call, for example (a, b) => a.localeCompare(b), so strings sort alphabetically and reliably.",
+    "rationale": "This is a narrow, single-line fix in source code. The fix is clear and has no effect on tests, CI, dependencies or quality-gate configuration. The risk is low. The call site may need a quick check to confirm that the array holds strings and not numbers, where localeCompare would be the wrong comparator."
+  },
+  "verificationRunId": "run_59fad51607487c145e0c",
+  "verificationStatus": "passed",
+  "reportPath": "/Users/user64bit/Code/ProofRail/runs/shift_20261222154806773_15a426/morning-report.md"
+}
