@@ -156,6 +156,24 @@ export function createSonarClient(
   };
 }
 
+export function isNoActionResponse(raw: string): boolean {
+  const text = stripJsonFence(raw);
+  if (text === 'NO_ACTION') {
+    return true;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>)['issueKey'] === 'NO_ACTION'
+    );
+  } catch {
+    return false;
+  }
+}
+
 function stripJsonFence(raw: string): string {
   let text = raw.trim();
   if (text.startsWith('```')) {

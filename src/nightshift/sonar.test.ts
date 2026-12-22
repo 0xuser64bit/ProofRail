@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSonarClient, parseWorkOrder } from './sonar.ts';
+import { createSonarClient, isNoActionResponse, parseWorkOrder } from './sonar.ts';
 
 const issue = {
   key: 'issue-1',
@@ -119,6 +119,14 @@ describe('parseWorkOrder', () => {
       [issue].map((item) => ({ ...item, path: 'src/example.ts' })),
     );
     expect(order).toMatchObject({ issueKey: 'issue-1', path: 'src/example.ts' });
+  });
+
+  it('recognizes plain and JSON-encoded no-action responses', () => {
+    expect(isNoActionResponse('NO_ACTION')).toBe(true);
+    expect(isNoActionResponse('{"issueKey":"NO_ACTION","summary":"No issues"}')).toBe(true);
+    expect(isNoActionResponse('```json\n{"issueKey":"NO_ACTION"}\n```')).toBe(true);
+    expect(isNoActionResponse('not-json')).toBe(false);
+    expect(isNoActionResponse('{"issueKey":"issue-1"}')).toBe(false);
   });
 
   it('accepts a fenced JSON work order and rejects invalid work-order shapes', () => {

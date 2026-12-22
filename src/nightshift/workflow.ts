@@ -15,7 +15,7 @@ import { agent, createOmega, tool } from '@future-agi/omega-sdk';
 import { FileMemoryStore } from '@future-agi/omega-memory';
 import { sanitizeOutput } from '../verification/runner.ts';
 import type { ShiftJournal } from './journal.ts';
-import { parseWorkOrder } from './sonar.ts';
+import { isNoActionResponse, parseWorkOrder } from './sonar.ts';
 import type { NightshiftOutcome, RepairWorkOrder, SonarIssue, SonarSnapshot } from './types.ts';
 import type { TirionRepairResult } from './worker.ts';
 import type { ProofrailVerificationInput, ProofrailVerificationResult } from './verify.ts';
@@ -144,7 +144,7 @@ export async function runNightshift(
     annotations: { readOnly: true },
     execute: ({ answer, issues }) => {
       const parsedAnswer = z.string().parse(answer);
-      if (parsedAnswer.trim() === 'NO_ACTION') {
+      if (isNoActionResponse(parsedAnswer)) {
         return json({ eligible: false });
       }
       const parsedIssues = issueListSchema.parse(issues) satisfies SonarIssue[];
