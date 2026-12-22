@@ -83,6 +83,28 @@ describe('runTirionRepair', () => {
     }
   });
 
+  it('reads the full result file when the stdout preview is truncated', async () => {
+    const { root, script } = await fixture(`
+      import { writeFileSync } from 'node:fs';
+      const index = process.argv.indexOf('--result-file');
+      writeFileSync(process.argv[index + 1], JSON.stringify({ final_text: 'full-result', outcome: 'success' }));
+      process.stdout.write('{"truncated":');
+    `);
+    try {
+      const result = await runTirionRepair(workOrder, {
+        command: process.execPath,
+        commandArgs: [script],
+        repository: root,
+        sessionsDir: join(root, 'sessions'),
+        timeoutSeconds: 10,
+        shiftId: 'shift_result_file',
+      });
+      expect(result).toMatchObject({ status: 'succeeded', finalText: 'full-result' });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed when a successful process returns malformed JSON', async () => {
     const { root, script } = await fixture(`process.stdout.write('not json');`);
     try {

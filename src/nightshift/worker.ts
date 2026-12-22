@@ -61,6 +61,7 @@ export async function runTirionRepair(
   options: TirionWorkerOptions,
 ): Promise<TirionRepairResult> {
   const sessionStorageDir = resolve(options.sessionsDir, 'tirion');
+  const resultFile = join(options.sessionsDir, `tirion-result-${options.shiftId ?? 'run'}.json`);
   await fs.mkdir(sessionStorageDir, { recursive: true, mode: 0o700 });
   const profile = createShellSubagentProfile({
     id: 'tirion-repair-worker',
@@ -73,6 +74,8 @@ export async function runTirionRepair(
       '-',
       '--format',
       'result-json',
+      '--result-file',
+      resultFile,
       '--cd',
       options.repository,
       '--access',
@@ -165,8 +168,17 @@ export async function runTirionRepair(
     if (result.status !== 'succeeded') {
       return { ...base, error: result.summary };
     }
+    let resultText = result.stdout;
     try {
-      const parsed = resultSchema.parse(JSON.parse(result.stdout) as unknown);
+      const stored = await fs.readFile(resultFile, 'utf8');
+      if (stored.length <= 4 * 1024 * 1024) {
+        resultText = stored;
+      }
+    } catch {
+      // Older or custom workers may not write the optional result file.
+    }
+    try {
+      const parsed = resultSchema.parse(JSON.parse(resultText) as unknown);
       return {
         ...base,
         ...(parsed.session_id !== undefined ? { tirionSessionId: parsed.session_id } : {}),
