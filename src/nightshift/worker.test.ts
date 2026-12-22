@@ -87,7 +87,7 @@ describe('runTirionRepair', () => {
     const { root, script } = await fixture(`
       import { writeFileSync } from 'node:fs';
       const index = process.argv.indexOf('--result-file');
-      writeFileSync(process.argv[index + 1], JSON.stringify({ final_text: 'full-result', outcome: 'success' }));
+      writeFileSync(process.argv[index + 1], JSON.stringify({ final_text: 'full-result', outcome: { status: 'completed' } }));
       process.stdout.write('{"truncated":');
     `);
     try {

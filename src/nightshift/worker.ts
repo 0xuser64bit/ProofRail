@@ -13,7 +13,9 @@ import type { RepairWorkOrder } from './types.ts';
 
 const resultSchema = z.looseObject({
   final_text: z.string().max(100_000),
-  outcome: z.string().max(100).optional(),
+  outcome: z
+    .union([z.string().max(100), z.looseObject({ status: z.string().max(100) })])
+    .optional(),
   session_id: z.string().max(512).optional(),
 });
 
