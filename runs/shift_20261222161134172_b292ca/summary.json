@@ -1,0 +1,17 @@
+{
+  "schema": "proofrail.nightshift.v1",
+  "shiftId": "shift_20261222161134172_b292ca",
+  "mode": "live",
+  "status": "completed",
+  "startedAt": "2026-12-22T16:11:34.182Z",
+  "finishedAt": "2026-12-22T16:12:08.437Z",
+  "workOrder": {
+    "issueKey": "AaKeerEd5ts82FDYZhxt",
+    "path": "src/example.ts",
+    "summary": "In src/example.ts line 2, add an explicit compare function to the array sort call, e.g. `.sort((a, b) => a.localeCompare(b))`, so strings sort alphabetically and reliably.",
+    "rationale": "This is a single-line, source-only change with a clear, standard fix. Sonar's message says the goal is alphabetical ordering, which implies string elements. Before applying, confirm the array holds strings. If it holds numbers or mixed types, localeCompare is the wrong fix. The change touches no tests, CI, dependencies, fixtures, or quality-gate configuration."
+  },
+  "verificationRunId": "run_42d5d6fca1102b90bfea",
+  "verificationStatus": "passed",
+  "reportPath": "/Users/user64bit/Code/ProofRail/runs/shift_20261222161134172_b292ca/morning-report.md"
+}
