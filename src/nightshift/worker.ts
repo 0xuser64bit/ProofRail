@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import {
@@ -105,11 +105,18 @@ export async function runTirionRepair(
   });
   const store = new FileSubagentSessionStore(join(options.sessionsDir, 'worker-sessions.json'));
   const supervisor = new SubagentSupervisor({ store, supervisorId: 'proofrail-nightshift' });
+  const account = userInfo();
   const sandbox = new LocalSandbox({
     mode: 'local',
     root: options.repository,
     inheritEnv: false,
     confineShell: 'required',
+    env: {
+      HOME: account.homedir,
+      USER: account.username,
+      LOGNAME: account.username,
+      SHELL: account.shell !== null && account.shell.length > 0 ? account.shell : '/bin/sh',
+    },
     extraWritablePaths: [
       join(homedir(), '.tirion'),
       resolve(options.sessionsDir),
