@@ -139,6 +139,16 @@ The watcher runs immediately and then every 30 minutes. It does not overlap shif
 awake and do not answer agent permission prompts; `fail-on-ask` is intentional. Let it run continuously
 for at least six hours during the hackathon.
 
+Verify the recorded span with the Tirion-built script:
+
+```sh
+node scripts/verify-watch-evidence.mjs
+```
+
+It prints a JSON summary (`ok`, `startedAt`, `lastEventAt`, `spanHours`, `minHours`, `eventCount`,
+`heartbeatCount`, `shiftFinishedCount`) and exits non-zero unless `watch.started` and later heartbeat or
+shift events span at least six hours. Use `--min-hours <number>` to override the default.
+
 Evidence:
 
 - `runs/watch.jsonl` proves watcher activity, idle heartbeats, failures, and shutdown.
@@ -148,6 +158,22 @@ Evidence:
 
 Review and commit genuine evidence only. Demo directories and local checkpoints/worker state are
 ignored by Git. Never fabricate or edit timestamps.
+
+## Sample repair target
+
+`examples/nightshift-sample-target/` is a one-issue target repository used to exercise the full live
+repair path against SonarQube Cloud project `proofrail-sample-target`. Copy it to a separate path and
+initialize its own Git repository (see its README) so Proofrail snapshots only that target.
+
+Genuine completed evidence from real live shifts is committed under:
+
+- `runs/shift_20261222154806773_15a426/` — `typescript:S2871` fixed by Tirion and verified by
+  Proofrail (`run_59fad51607487c145e0c`, passed).
+- `runs/shift_20261222161134172_b292ca/` — the live demo-target repair shown in the demo video
+  (`run_42d5d6fca1102b90bfea`, passed).
+
+A live repair does not merge or approve anything. After the sample fix was applied, a fresh manual
+SonarQube analysis reported 0 open issues and a passing gate for `proofrail-sample-target`.
 
 ## Morning report
 
