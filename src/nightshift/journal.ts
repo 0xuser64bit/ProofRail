@@ -1,4 +1,5 @@
-import { promises as fs, mkdirSync, realpathSync } from 'node:fs';
+import * as fs from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -40,9 +41,9 @@ function safeExistingPath(baseDir: string, name: string): string {
   if (!FILE_NAME.test(name) || name === '.' || name === '..') {
     throw new Error('Invalid journal file name');
   }
-  const canonicalBase = realpathSync(baseDir);
+  const canonicalBase = fs.realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
-  const resolvedCandidate = realpathSync(candidate);
+  const resolvedCandidate = fs.realpathSync(candidate);
   if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
     throw new Error('Journal path escapes its allowed directory');
   }
@@ -53,9 +54,9 @@ function safeWritePath(baseDir: string, name: string): string {
   if (!FILE_NAME.test(name) || name === '.' || name === '..') {
     throw new Error('Invalid journal file name');
   }
-  const canonicalBase = realpathSync(baseDir);
+  const canonicalBase = fs.realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
-  const canonicalParent = realpathSync(dirname(candidate));
+  const canonicalParent = fs.realpathSync(dirname(candidate));
   const resolvedCandidate = join(canonicalParent, basename(candidate));
   if (!resolvedCandidate.startsWith(`${canonicalBase}${sep}`)) {
     throw new Error('Journal path escapes its allowed directory');
@@ -67,10 +68,10 @@ function safeDirectory(baseDir: string, name: string): string {
   if (!SHIFT_ID.test(name)) {
     throw new Error('Invalid shift id');
   }
-  const canonicalBase = realpathSync(baseDir);
+  const canonicalBase = fs.realpathSync(baseDir);
   const candidate = join(canonicalBase, name);
-  mkdirSync(candidate, { recursive: true, mode: 0o700 });
-  const canonicalCandidate = realpathSync(candidate);
+  fs.mkdirSync(candidate, { recursive: true, mode: 0o700 });
+  const canonicalCandidate = fs.realpathSync(candidate);
   if (!canonicalCandidate.startsWith(`${canonicalBase}${sep}`)) {
     throw new Error('Shift directory escapes its allowed root');
   }
@@ -80,8 +81,8 @@ function safeDirectory(baseDir: string, name: string): string {
 async function atomicWrite(directory: string, filename: string, content: string): Promise<void> {
   const path = safeWritePath(directory, filename);
   const temporary = safeWritePath(directory, `${filename}.${randomBytes(4).toString('hex')}.tmp`);
-  await fs.writeFile(temporary, content, { mode: 0o600 });
-  await fs.rename(temporary, path);
+  await fsp.writeFile(temporary, content, { mode: 0o600 });
+  await fsp.rename(temporary, path);
 }
 
 export async function createShiftJournal(options: {
@@ -94,7 +95,7 @@ export async function createShiftJournal(options: {
   }
   await Promise.resolve();
   const runsRoot = resolve(options.runsDir);
-  const canonicalRoot = realpathSync(runsRoot);
+  const canonicalRoot = fs.realpathSync(runsRoot);
   const directory = safeDirectory(canonicalRoot, options.shiftId);
 
   const record = async (event: string, detail: Record<string, unknown> = {}): Promise<void> => {
@@ -105,7 +106,7 @@ export async function createShiftJournal(options: {
       event,
       ...detail,
     });
-    await fs.appendFile(safeWritePath(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
+    await fsp.appendFile(safeWritePath(directory, 'events.jsonl'), `${line}\n`, { mode: 0o600 });
   };
 
   return {
@@ -117,7 +118,7 @@ export async function createShiftJournal(options: {
       await atomicWrite(directory, 'input.json', `${JSON.stringify(input, null, 2)}\n`);
     },
     async readInput(): Promise<JsonValue> {
-      const raw = await fs.readFile(safeExistingPath(directory, 'input.json'), 'utf8');
+      const raw = await fsp.readFile(safeExistingPath(directory, 'input.json'), 'utf8');
       return JSON.parse(raw) as JsonValue;
     },
     async saveCheckpoint(checkpoint): Promise<void> {
@@ -133,7 +134,7 @@ export async function createShiftJournal(options: {
     async readCheckpoint(): Promise<AgentWorkflowCheckpoint | null> {
       let raw: string;
       try {
-        raw = await fs.readFile(safeExistingPath(directory, 'checkpoint.json'), 'utf8');
+        raw = await fsp.readFile(safeExistingPath(directory, 'checkpoint.json'), 'utf8');
       } catch (error) {
         if (
           typeof error === 'object' &&
