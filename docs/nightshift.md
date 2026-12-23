@@ -216,7 +216,17 @@ SonarQube analysis reported 0 open issues and a passing gate for `proofrail-samp
 
 ## Morning report
 
-Every shift writes a report from actual step outputs. The dashboard's **Copy morning report** action is
+`start` rewrites `runs/night-report.html` and `runs/night-report.md` after every round. Both cover the
+whole night: what needs you, what went wrong, a timeline, what got done, and the files to check it
+against. A gap in the log is reported and never counted as watched time. A night interrupted by a crash
+and recovered is still one night.
+
+```sh
+proofrail nightshift report          # write it now, from runs/watch.jsonl
+proofrail nightshift report --send   # also post it to PROOFRAIL_REPORT_WEBHOOK (Slack or Discord)
+```
+
+Every shift also writes its own report from actual step outputs. The dashboard's **Copy morning report** action is
 a separate current-ledger snapshot: it includes the human-decision queue, latest runs, all-time totals,
 policy, and sandbox readiness. It explicitly says that recent runs are not a complete overnight history
 and warns when the SSE connection may be stale.

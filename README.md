@@ -1,50 +1,74 @@
 # Proofrail
 
-Proofrail is a local-first CI repair verification and test-integrity control plane. It records a
-trusted baseline, compares a candidate against it, runs the verification command in required
-sandbox confinement, and binds the results to the exact inputs. A person must explicitly approve a
-run before Proofrail generates a local draft handoff bundle.
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=0xuser64bit_ProofRail&metric=alert_status)](https://sonarcloud.io/project/overview?id=0xuser64bit_ProofRail)
+[![CI](https://github.com/0xuser64bit/ProofRail/actions/workflows/ci.yml/badge.svg)](https://github.com/0xuser64bit/ProofRail/actions/workflows/ci.yml)
 
-**Current status: v0.2.0 local control plane + Night Shift integration.** The CLI, dashboard, SQLite
-workflow, integrity analyzer, sandboxed verifier, human decisions, and idempotent draft-bundle outbox
-are implemented. A two-agent Omega workflow now reads SonarQube, supervises Tirion repairs, saves
-crash-safe checkpoints and timestamped logs, and writes morning reports. GitHub automation and remote
-pull requests remain intentionally out of scope.
+**A night crew that fixes small SonarQube issues while you sleep, and proves each fix before you see it.**
 
-## Why Proofrail?
+An agent can turn a red build green by quietly weakening a test. Proofrail is built around that
+problem. Omega agents pick one safe issue, Tirion writes the fix, Proofrail checks that no test was
+weakened, and SonarQube analyses that exact change. Then it stops and waits for a person. It never
+approves or merges anything.
 
-A repair agent can make a build pass by changing the tests instead of fixing the product. Proofrail
-makes that trade-off visible and keeps verification independent of the worker's claims:
+## Try the pull-the-plug test
 
-- fingerprints tests, fixtures, test configuration, CI workflows, quality gates, and build manifests;
-- detects deleted or modified tests, removed cases, added skip/focus directives, reduced assertion
-  counts, and protected configuration changes;
-- executes untrusted verification commands without inherited secrets or network access;
-- recovers durable runs with leases, fencing tokens, cancellation, and crash recovery;
-- requires human review and never approves, opens, or merges a pull request.
+No keys, no accounts, about a minute including the install:
 
-## Architecture flow
-
-```text
-trusted git baseline
-        |
-        v
-candidate snapshot -> deterministic integrity analysis
-        |                         |
-        +------------+------------+
-                     v
-        sandboxed verification command
-                     |
-                     v
-       hashed per-attempt evidence -> human decision
-                     |
-                     v
-       local draft bundle after explicit approval
+```sh
+pnpm install --frozen-lockfile
+pnpm nightshift:demo
 ```
 
-The TypeScript modules separate domain logic, SQLite storage, sandbox execution, durable workflows,
-HTTP/SSE serving, and the framework-free dashboard. See the
-[architecture overview](docs/architecture/overview.md) for module boundaries and API details.
+It kills a real process with `SIGKILL` in the middle of a repair, restarts it, and counts what ran:
+`fetch=1 triage=1 repair=2 verify=1 report=1`. Only the interrupted step runs again. The agents in
+this demo are scripted and its output says so.
+
+With live agents, close the terminal while `nightshift start` is working, then run the same command
+again. It finds the interrupted shift and carries on from its last saved step.
+
+## What happens in a shift
+
+```text
+ SonarQube issues
+        |
+        v
+ triage planner (Omega agent)        picks one small, source-only issue, or none
+        |
+        v
+ work-order guard (code)             rejects unknown issues, tests, CI and config files
+        |
+        v
+ Tirion (supervised worker)          writes the fix, sandboxed, with no approval prompts
+        |
+        v
+ Proofrail verification (code)       compares tests with a trusted baseline, runs them sandboxed
+        |
+        v
+ SonarQube candidate gate            analyses a commit of this exact change
+        |                 \
+        | passes           \ fails: gate analyst (Omega agent) briefs Tirion for one more try,
+        v                    then verification and SonarQube run again
+ morning report                      what needs you, what went wrong, what got done
+        |
+        v
+ a person decides
+```
+
+Models choose and explain. Code decides: the SonarQube verdict, the test-integrity check and the final
+status are never a model's opinion. Every step is checkpointed by Omega, so a crash costs one step.
+
+## Evidence
+
+| Claim                         | Where to check                                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Quality gate passes on `main` | [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=0xuser64bit_ProofRail)                                                         |
+| Real repairs by Tirion        | [`shift_…15a426`](runs/shift_20261222154806773_15a426/), [`shift_…b292ca`](runs/shift_20261222161134172_b292ca/)                                   |
+| Failures are kept, not hidden | [`shift_…be2960`](runs/shift_20261222152441939_be2960/), a SonarQube request that failed                                                           |
+| Outage kept in the log        | [`shift_…e30b62`](runs/shift_20261223102416114_e30b62/) and the next two rounds failed when our Claude usage limit ran out; the watcher kept going |
+| Unattended run log            | [`runs/watch.jsonl`](runs/watch.jsonl), checked by `node scripts/verify-watch-evidence.mjs`                                                        |
+
+The unattended run used `nightshift watch`. The SonarQube candidate gate, automatic recovery and the
+whole-night report were added while it was running, so its log does not show them.
 
 ## Requirements
 
@@ -56,7 +80,7 @@ HTTP/SSE serving, and the framework-free dashboard. See the
 - No credentials or paid services are needed for the local control plane or keyless demo. Live agent
   runs need an authorized Omega model, a configured Tirion provider, and SonarQube project access.
 
-## Quick start
+## Control plane quick start
 
 ```sh
 pnpm install --frozen-lockfile
@@ -86,6 +110,10 @@ Open `http://127.0.0.1:4319`, then:
 | `proofrail review <runId> --decision approve\|reject --reviewer <name>`          | Record an append-only human decision.                       |
 | `proofrail promote <runId>`                                                      | Idempotently generate an approved run's local draft bundle. |
 | `proofrail nightshift run --repo <path> --command <cmd>`                         | Run the live Omega + Tirion + SonarQube repair workflow.    |
+| `proofrail nightshift start ... --interval <seconds>`                            | Recover an interrupted shift, then run, gate and report.    |
+| `proofrail nightshift resume --repo <path> --command <cmd>`                      | Finish an interrupted shift and stop.                       |
+| `proofrail nightshift gate ... --shift <id>`                                     | Have SonarQube analyse a completed shift's exact change.    |
+| `proofrail nightshift report`                                                    | Write the one-page morning report for the whole night.      |
 | `proofrail nightshift watch ... --interval <seconds>`                            | Run sequential unattended shifts with heartbeat logs.       |
 | `proofrail nightshift demo`                                                      | Prove SIGKILL/resume keylessly; not six-hour evidence.      |
 
@@ -119,32 +147,11 @@ verification double; the real sandbox runner is covered by Vitest. See [CONTRIBU
 for the development workflow and [the threat model](docs/security/threat-model.md) for controls and
 residual risks.
 
-## Night Shift hackathon
+## Night Shift setup
 
-Run the reproducible pull-the-plug proof:
-
-```sh
-pnpm nightshift:demo
-```
-
-It kills a real child during repair and verifies `fetch=1`, `triage=1`, `repair=2`, `verify=1`, and
-`report=1`. Only the interrupted step repeats. Scripted demo output is clearly labeled and is not
-unattended-run evidence.
-
-For live setup, watch mode, resume commands, evidence layout, and the submission checklist, read
-[docs/nightshift.md](docs/nightshift.md). `OMEGA_MODEL=claude-code:sonnet` reuses the local Claude
-Code subscription sign-in without an API key; `ollama:<model>` is supported as a local alternative. The workflow reads the current SonarQube project gate; it does
-**not** claim that an uncommitted candidate passed a fresh SonarQube analysis.
-
-The repository is public, SonarQube Cloud project `0xuser64bit_ProofRail` is connected, and the
-unchanged gate passes on `main` with real coverage. A real live Night Shift has completed against
-SonarQube and the local Claude Code model route; when the project has zero open issues it correctly
-ends as `no_action` rather than inventing a repair. Earlier control-plane development used
-Claude Code/OpenCode; this integration session used OpenCode. Tirion 0.5.0.983 completed a real
-headless review through the existing Claude Pro route (subscription-covered, no approval bypass).
-
-The owner must still complete a genuine continuous six-hour live watch, record a video of at most three
-minutes, and submit the feedback form.
+Live runs need an Omega model, a Tirion provider and a SonarQube project. The
+[Night Shift runbook](docs/nightshift.md) covers setup, unattended runs, recovery and evidence. What
+worked and what broke with Tirion and Omega is in [docs/feedback.md](docs/feedback.md).
 
 ## Known limitations
 
@@ -155,6 +162,12 @@ minutes, and submit the feedback form.
 - Test parsing uses deterministic heuristics; every modified existing test file still needs review.
 - The local server has no authentication or TLS and should remain on loopback.
 - Browser coverage is Chromium-only. Draft bundles are local files, not remote pull requests.
+
+## Built with
+
+Tirion wrote the crash recovery, SonarQube candidate gate, night report and evidence checker, and it
+makes every repair the night crew delivers. Claude Code and OpenCode were also used, including for the
+original control plane.
 
 ## License
 
