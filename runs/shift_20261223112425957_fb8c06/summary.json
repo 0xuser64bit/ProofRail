@@ -1,0 +1,9 @@
+{
+  "schema": "proofrail.nightshift.v1",
+  "shiftId": "shift_20261223112425957_fb8c06",
+  "mode": "live",
+  "status": "failed",
+  "startedAt": "2026-12-23T11:24:25.991Z",
+  "finishedAt": "2026-12-23T11:24:30.163Z",
+  "reportPath": "/Users/user64bit/Code/ProofRail/runs/shift_20261223112425957_fb8c06/morning-report.md"
+}
