@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Night Report — Wed Dec 23 2026</title>
+<style>
+*,::before,::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#eee9df;--surface:#f8f4ea;--ink:#17211f;--muted:#58635d;
+  --line-color:#d2cab9;--accent:#0d5c56;--amber:#8a530c;--red:#9c382e;--green:#246243;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0c1413;--surface:#121c1b;--ink:#ede7da;--muted:#889691;
+  --line-color:#233431;--accent:#5cc4b5;--amber:#e2a35b;--red:#f08a7e;--green:#76c99f;
+}}
+body{background:var(--bg);color:var(--ink);
+  font-family:'Avenir Next','Segoe UI',system-ui,sans-serif;
+  line-height:1.6;padding:1.5rem 1rem}
+main{max-width:760px;margin:0 auto}
+h1{font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:1.75rem;
+  font-weight:700;margin-bottom:0.75rem;line-height:1.2}
+h2{font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:1.15rem;
+  font-weight:600;margin:1.75rem 0 0.5rem;color:var(--ink);border-bottom:1px solid var(--line-color);
+  padding-bottom:0.25rem}
+p{margin-bottom:0.5rem}
+ul{padding-left:1.25rem;list-style-type:disc}
+li{margin-bottom:0.35rem}
+code,pre{font-family:monospace;background:var(--surface);border-radius:3px;
+  font-size:0.88em}
+code{padding:0.1em 0.4em;word-break:break-all}
+pre{padding:0.75rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all;
+  border:1px solid var(--line-color);margin:0.5rem 0}
+.muted{color:var(--muted)}
+.timeline-wrap{margin:0.75rem 0;overflow-x:auto}
+.legend{font-size:0.85rem;color:var(--muted);margin-top:0.4rem}
+.svg-timeline-line{stroke:var(--line-color);stroke-width:1.5;fill:none}
+.svg-gap{stroke:var(--amber);stroke-width:2;stroke-dasharray:5 3;fill:none}
+.svg-tick{stroke:var(--muted);stroke-width:1;fill:none}
+.svg-label{fill:var(--muted);font-family:'Avenir Next','Segoe UI',system-ui,sans-serif;font-size:11px}
+.svg-mark-completed{fill:var(--green);stroke:none}
+.svg-mark-failed{stroke:var(--red);stroke-width:2.5;fill:none}
+.svg-mark-quiet{stroke:var(--muted);stroke-width:1.5;fill:none}
+.svg-mark-recovered{fill:var(--amber);stroke:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Night Report</h1>
+<p>13 rounds: 3 failed, 10 quiet. 6h 2m on watch without a gap, from 23 Dec 2026, 12:22 GMT+5:30.</p>
+<p class="muted">Times in Asia/Calcutta.</p>
+<section>
+<h2>Needs you</h2>
+<ul>
+<li>3 rounds failed. See what went wrong.</li>
+</ul>
+</section>
+<section>
+<h2>What went wrong</h2>
+<p>3 rounds failed between Wed 15:54 and Wed 16:54: Claude Code request failed.</p>
+</section>
+<section>
+<h2>Timeline</h2>
+<div class="timeline-wrap">
+<svg role="img" aria-label="Shift activity timeline, 6h 2m watched, 13 shifts total: 3 failed, 10 quiet." viewBox="0 0 720 90" width="100%" style="min-width:560px;max-width:720px;display:block">
+  <line x1="55" y1="50" x2="700" y2="50" class="svg-timeline-line"/>
+  <line x1="174.7" y1="45" x2="174.7" y2="55" class="svg-tick"/>
+  <text x="174.7" y="40" text-anchor="middle" class="svg-label">13:30</text>
+  <line x1="281.5" y1="45" x2="281.5" y2="55" class="svg-tick"/>
+  <text x="281.5" y="40" text-anchor="middle" class="svg-label">14:30</text>
+  <line x1="388.2" y1="45" x2="388.2" y2="55" class="svg-tick"/>
+  <text x="388.2" y="40" text-anchor="middle" class="svg-label">15:30</text>
+  <line x1="494.9" y1="45" x2="494.9" y2="55" class="svg-tick"/>
+  <text x="494.9" y="40" text-anchor="middle" class="svg-label">16:30</text>
+  <line x1="601.7" y1="45" x2="601.7" y2="55" class="svg-tick"/>
+  <text x="601.7" y="40" text-anchor="middle" class="svg-label">17:30</text>
+  <text x="55" y="70" text-anchor="start" class="svg-label">12:22</text>
+  <text x="700" y="70" text-anchor="end" class="svg-label">18:25</text>
+  <circle cx="55.4" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="109.2" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="163.0" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="216.8" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="270.5" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="324.3" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="378.0" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <line x1="426.5" y1="45.0" x2="436.5" y2="55.0" class="svg-mark-failed"/>
+  <line x1="436.5" y1="45.0" x2="426.5" y2="55.0" class="svg-mark-failed"/>
+  <line x1="480.0" y1="45.0" x2="490.0" y2="55.0" class="svg-mark-failed"/>
+  <line x1="490.0" y1="45.0" x2="480.0" y2="55.0" class="svg-mark-failed"/>
+  <line x1="533.5" y1="45.0" x2="543.5" y2="55.0" class="svg-mark-failed"/>
+  <line x1="543.5" y1="45.0" x2="533.5" y2="55.0" class="svg-mark-failed"/>
+  <circle cx="592.3" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="646.2" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+  <circle cx="700.0" cy="50.0" r="5" class="svg-mark-quiet" aria-hidden="true"/>
+</svg>
+</div>
+<p class="legend">× = failed · open circle = no changes found</p>
+</section>
+<section>
+<h2>What got done</h2>
+<p>No fixes tonight.</p>
+</section>
+<section>
+<h2>Quiet rounds</h2>
+<p>10 quiet rounds: no issues found, nothing to fix.</p>
+</section>
+<section>
+<h2>How to check this</h2>
+<p><code>Log: runs/watch.jsonl</code></p>
+<details>
+<summary>Shift records (13)</summary>
+<ul>
+<li><code>runs/shift_20261223065242642_29859a/summary.json</code></li>
+<li><code>runs/shift_20261223072256443_dd6ae7/summary.json</code></li>
+<li><code>runs/shift_20261223075310529_c31a4a/summary.json</code></li>
+<li><code>runs/shift_20261223082324196_2a938b/summary.json</code></li>
+<li><code>runs/shift_20261223085339389_378200/summary.json</code></li>
+<li><code>runs/shift_20261223092352259_7c817d/summary.json</code></li>
+<li><code>runs/shift_20261223095404251_baf966/summary.json</code></li>
+<li><code>runs/shift_20261223102416114_e30b62/summary.json</code></li>
+<li><code>runs/shift_20261223105421176_0ab7ff/summary.json</code></li>
+<li><code>runs/shift_20261223112425957_fb8c06/summary.json</code></li>
+<li><code>runs/shift_20261223115430186_0c955e/summary.json</code></li>
+<li><code>runs/shift_20261223122445375_efad48/summary.json</code></li>
+<li><code>runs/shift_20261223125500243_322575/summary.json</code></li>
+</ul>
+</details>
+<p><code>Evidence: node scripts/verify-watch-evidence.mjs runs/watch.jsonl</code></p>
+</section>
+</main>
+</body>
+</html>
