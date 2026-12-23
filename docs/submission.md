@@ -11,13 +11,23 @@ record again; do not edit two different runs together as if they were one.
 | --------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 0:00-0:15 | One open SonarQube issue on the sample target                                                                                  | "Small Sonar issues pile up. An agent can fix them at night, but can you trust it by morning?"                                                   |
 | 0:15-0:40 | `tirion sessions list` in this repository, then one session's edits                                                            | "Tirion wrote these features. Here are its sessions."                                                                                            |
-| 0:40-1:20 | `pnpm dev nightshift start ...`: triage, Tirion repair, Proofrail verification, SonarQube candidate gate                       | "Omega's agents hand the change to Tirion. SonarQube analyses that exact change before it counts."                                               |
+| 0:40-1:20 | The start command below: triage, Tirion repair, Proofrail verification, SonarQube candidate gate                               | "Omega's agents hand the change to Tirion. SonarQube analyses that exact change before it counts."                                               |
 | 1:20-2:05 | Close the terminal while Tirion is working. Open a new one and run the same command. Show `watch.recovered` and the kept steps | "I pulled the plug. Same command, and it carries on from the repair. Finished steps do not rerun."                                               |
 | 2:05-2:35 | `runs/night-report.html`                                                                                                       | "This is the morning report. It starts with what needs me, and it admits what went wrong."                                                       |
 | 2:35-2:50 | The six-hour log check, then the SonarQube project page with the gate passing on `main`                                        | "Over six hours unattended, checked by a script. Three rounds failed when our usage limit ran out. The log says so, and the watcher kept going." |
 | 2:50-3:00 | Repository README                                                                                                              | "Judges: the pull-the-plug test runs without any keys. One command."                                                                             |
 
 Use a hard stop for the plug: close the terminal window, or `kill -9` the process.
+
+Start command, from this repository. Always pass `--runs`: without it the demo writes into
+`runs/watch.jsonl`, which is the six-hour evidence.
+
+```sh
+SONAR_PROJECT_KEY=proofrail-sample-target node --env-file=.env src/main.ts nightshift start --repo ../proofrail-demo-target --command "node --test" --runs ../proofrail-demo-runs --interval 1800
+```
+
+The report for the video is then `../proofrail-demo-runs/night-report.html`. To record again, run
+`git -C ../proofrail-demo-target checkout -- .` and pass a new `--runs` folder.
 
 ## Form fields
 
