@@ -1,3 +1,4 @@
+import { announceGate, type Say } from './progress.ts';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -40,7 +41,9 @@ export async function runGateForShift(
   config: NightshiftConfig,
   shiftId: string,
   signal?: AbortSignal,
-  overrides: Partial<Pick<GateDependencies, 'model' | 'repair' | 'verify'>> = {},
+  overrides: Partial<Pick<GateDependencies, 'model' | 'repair' | 'verify'>> & {
+    readonly say?: Say;
+  } = {},
 ): Promise<GateOutcome> {
   if (!SHIFT_ID.test(shiftId)) {
     throw new Error('Invalid shift id');
@@ -149,12 +152,15 @@ export async function runGateForShift(
         { ...(signal !== undefined ? { signal } : {}) },
       );
 
-    return await runCandidateGate({
-      model,
-      journal,
+    const work = {
       analyze,
       repair: overrides.repair ?? repair,
       verify: overrides.verify ?? verify,
+    };
+    return await runCandidateGate({
+      model,
+      journal,
+      ...(overrides.say !== undefined ? announceGate(work, overrides.say) : work),
       input: {
         shiftId,
         repository,

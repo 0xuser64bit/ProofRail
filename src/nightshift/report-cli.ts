@@ -72,8 +72,8 @@ export async function runReportAction(options: ReportOptions): Promise<ReportRes
   };
 }
 
-/** Regenerates report files in runsDir. Never throws — a report failure must not stop the watcher. */
-export async function regenerateReport(runsDir: string): Promise<void> {
+/** Regenerates report files in runsDir. Never throws: a report failure must not stop the watcher. Returns whether it was written. */
+export async function regenerateReport(runsDir: string): Promise<boolean> {
   try {
     const resolvedDir = resolve(runsDir);
     const night = await collectNight({ runsDir: resolvedDir });
@@ -83,7 +83,8 @@ export async function regenerateReport(runsDir: string): Promise<void> {
     const htmlPath = join(resolvedDir, 'night-report.html');
     await atomicWriteFile(mdPath, markdown);
     await atomicWriteFile(htmlPath, html);
+    return true;
   } catch {
-    // Report errors must not stop the watcher
+    return false;
   }
 }

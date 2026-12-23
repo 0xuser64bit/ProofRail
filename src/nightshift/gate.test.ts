@@ -457,12 +457,14 @@ describe('gate and start commands', () => {
     ['held', (): Promise<GateOutcome> => Promise.reject(new Error('scanner gone')), 'scanner gone'],
   ])('start gates a completed shift and records %s', async (verdict, runGate, reason) => {
     const repo = createTestGitRepo();
+    const said: string[] = [];
     try {
       await command(
         ['start', '--repo', repo.root, '--command', 'x', '--runs', root, '--interval', '60'],
         env,
         app(),
         {
+          say: (line) => said.push(line),
           runGate,
           runLive: (_config, shiftId) => {
             setTimeout(() => process.emit('SIGINT'), 20);
@@ -487,6 +489,12 @@ describe('gate and start commands', () => {
         reason,
       });
       expect(events.some((event) => event['event'] === 'watch.shift_finished')).toBe(true);
+      expect(said[0]).toBe('Night shift started. Press Ctrl-C to stop');
+      expect(said).toContain('The fix is ready for the SonarQube gate');
+      expect(
+        said.some((line) => line.startsWith(verdict === 'cleared' ? 'Cleared.' : 'Held back:')),
+      ).toBe(true);
+      expect(said.some((line) => line.startsWith('Morning report: '))).toBe(true);
     } finally {
       repo.cleanup();
     }

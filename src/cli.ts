@@ -1144,7 +1144,9 @@ async function dispatch(argv: readonly string[], config: AppConfig): Promise<num
       return await promoteCommand(args, config);
     case 'nightshift': {
       const { runNightshiftCommand } = await import('./nightshift/cli.ts');
-      const result = await runNightshiftCommand(args, process.env, config);
+      const { createProgress } = await import('./nightshift/progress.ts');
+      const say = createProgress((line) => process.stderr.write(line));
+      const result = await runNightshiftCommand(args, process.env, config, { say });
       if (result.json && result.payload !== undefined) {
         writeJson(result.payload);
       } else if (result.code === 2) {

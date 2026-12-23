@@ -18,6 +18,7 @@ import { runNightshift, type NightshiftDependencies } from './workflow.ts';
 import type { NightshiftOutcome } from './types.ts';
 import { withoutHandledIssues } from './handled.ts';
 import { runGateForShift } from './gate-cli.ts';
+import { announceShift, announceWatch, describeOutcome, type Say } from './progress.ts';
 import {
   type ReportOptions,
   type ReportResult,
@@ -118,6 +119,7 @@ export interface LiveShiftOverrides {
   readonly sonar?: NightshiftDependencies['sonar'];
   readonly repair?: NightshiftDependencies['repair'];
   readonly verify?: NightshiftDependencies['verify'];
+  readonly say?: Say;
 }
 
 type RunLiveFn = (
@@ -165,12 +167,15 @@ export async function runLiveShift(
         runProofrailVerification(verificationInput, {
           ...(signal !== undefined ? { signal } : {}),
         }));
-    return await runNightshift({
-      model,
-      journal,
+    const work = {
       sonar: overrides.sonar ?? createSonarClient(config.sonar, createRetryingFetch()),
       repair,
       verify,
+    };
+    return await runNightshift({
+      model,
+      journal,
+      ...(overrides.say !== undefined ? announceShift(work, overrides.say) : work),
       input: {
         repository,
         verifyCommand: config.verifyCommand,
@@ -216,6 +221,8 @@ export interface NightshiftCommandOverrides {
     readonly shiftId: string;
   }) => Promise<CrashRecoveryDemoResult>;
   readonly runReport?: (options: ReportOptions) => Promise<ReportResult>;
+  /** Live progress for `start`. Without it, nothing is printed until the end. */
+  readonly say?: Say;
 }
 
 async function runDemoAction(
@@ -289,13 +296,16 @@ async function gateAndRecord(
 }
 
 /** Unattended shifts skip issues that already have a fix waiting for a person. */
-const runUnattendedShift: RunLiveFn = (config, shiftId, signal) =>
-  runLiveShift(config, shiftId, signal, {
-    sonar: withoutHandledIssues(
-      createSonarClient(config.sonar, createRetryingFetch()),
-      resolve(config.runsDir),
-    ),
-  });
+const unattendedShift =
+  (say: Say | undefined): RunLiveFn =>
+  (config, shiftId, signal) =>
+    runLiveShift(config, shiftId, signal, {
+      ...(say !== undefined ? { say } : {}),
+      sonar: withoutHandledIssues(
+        createSonarClient(config.sonar, createRetryingFetch()),
+        resolve(config.runsDir),
+      ),
+    });
 
 async function runRunAction(
   config: NightshiftConfig,
@@ -364,6 +374,7 @@ async function runWatchOrStartAction(
   action: string,
   runLive: RunLiveFn,
   runGate: typeof runGateForShift,
+  say?: Say,
 ): Promise<NightshiftCommandResult> {
   const controller = new AbortController();
   const stop = (): void => {
@@ -373,7 +384,9 @@ async function runWatchOrStartAction(
   process.once('SIGTERM', stop);
   const runsDir = resolve(config.runsDir);
   await fs.mkdir(runsDir, { recursive: true, mode: 0o700 });
-  const record = buildWatchRecord(runsDir);
+  const writeEvent = buildWatchRecord(runsDir);
+  const record =
+    say === undefined ? writeEvent : announceWatch(writeEvent, say, config.intervalSeconds * 1000);
 
   let interrupted: InterruptedShift | null = null;
   if (action === 'start') {
@@ -395,11 +408,15 @@ async function runWatchOrStartAction(
       });
     }
     const outcome = await runLive(config, recovered?.shiftId ?? newShiftId(), signal);
+    say?.(describeOutcome(outcome.status));
     if (action === 'start' && outcome.status === 'completed') {
-      await gateAndRecord(outcome.shiftId, () => runGate(config, outcome.shiftId, signal), record);
+      const gate = (): ReturnType<typeof runGateForShift> =>
+        runGate(config, outcome.shiftId, signal, say !== undefined ? { say } : {});
+      await gateAndRecord(outcome.shiftId, gate, record);
     }
     if (action === 'start') {
-      await regenerateReport(runsDir);
+      const written = await regenerateReport(runsDir);
+      if (written) say?.(`Morning report: ${resolve(runsDir, 'night-report.html')}`);
     }
     return outcome.shiftId;
   };
@@ -485,12 +502,13 @@ export async function runNightshiftCommand(
   if (action === 'gate') {
     return runGateAction(config, args, runGate);
   }
-  const unattended = overrides.runLive ?? runUnattendedShift;
+  const unattended = overrides.runLive ?? unattendedShift(overrides.say);
   return runWatchOrStartAction(
     config,
     args,
     action,
     action === 'start' ? unattended : runLive,
     runGate,
+    action === 'start' ? overrides.say : undefined,
   );
 }
