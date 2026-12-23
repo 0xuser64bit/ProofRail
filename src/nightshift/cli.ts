@@ -11,18 +11,22 @@ import { claimShift, findInterruptedShift, type InterruptedShift } from './recov
 import { createRetryingFetch } from './retry.ts';
 import { runWatchLoop } from './schedule.ts';
 import { createSonarClient } from './sonar.ts';
+import { sanitizeOutput } from '../verification/runner.ts';
 import { runProofrailVerification } from './verify.ts';
 import { runTirionRepair } from './worker.ts';
 import { runNightshift, type NightshiftDependencies } from './workflow.ts';
 import type { NightshiftOutcome } from './types.ts';
+import { withoutHandledIssues } from './handled.ts';
+import { runGateForShift } from './gate-cli.ts';
 
 export const NIGHTSHIFT_USAGE = [
-  'Usage: proofrail nightshift <run|watch|resume|start|demo> [options]',
+  'Usage: proofrail nightshift <run|watch|resume|start|gate|demo> [options]',
   '',
   '  run --repo <path> --command <cmd> [--resume <shiftId>]',
   '  watch --repo <path> --command <cmd> [--interval <seconds>]',
   '  resume --repo <path> --command <cmd>',
   '  start --repo <path> --command <cmd> [--interval <seconds>]',
+  '  gate --repo <path> --command <cmd> --shift <shiftId>',
   '  demo [--dir <runsDir>] [--shift-id <id>]',
   '',
   'Live runs require OMEGA_MODEL and SONAR_PROJECT_KEY. SONAR_TOKEN is optional for public projects.',
@@ -51,6 +55,7 @@ const VALUE_OPTIONS = new Set([
   'interval',
   'dir',
   'shift-id',
+  'shift',
 ]);
 
 export function parseNightshiftArgs(args: readonly string[]): ParsedArgs {
@@ -192,6 +197,7 @@ function liveConfig(env: NodeJS.ProcessEnv, base: AppConfig, args: ParsedArgs): 
 
 export interface NightshiftCommandOverrides {
   readonly runLive?: RunLiveFn;
+  readonly runGate?: typeof runGateForShift;
   readonly runDemo?: (options: {
     readonly runsDir: string;
     readonly shiftId: string;
@@ -231,6 +237,51 @@ async function runDemoAction(
     },
   };
 }
+
+async function runGateAction(
+  config: NightshiftConfig,
+  args: ParsedArgs,
+  runGate: typeof runGateForShift,
+): Promise<NightshiftCommandResult> {
+  const shiftId = args.values.get('shift');
+  if (shiftId === undefined) {
+    return usageError('gate requires --shift <shiftId>', args.json);
+  }
+  const outcome = await runGate(config, shiftId);
+  return {
+    code: outcome.verdict === 'cleared' ? 0 : 3,
+    json: args.json,
+    message: `Gate ${outcome.verdict}: ${outcome.reason}\nReport: ${outcome.reportPath}`,
+    payload: outcome,
+  };
+}
+
+/** Never throws: a gate problem is recorded and the watcher moves on to the next shift. */
+async function gateAndRecord(
+  shiftId: string,
+  gate: () => ReturnType<typeof runGateForShift>,
+  record: (event: string, detail?: Record<string, unknown>) => Promise<void>,
+): Promise<void> {
+  let verdict = 'held';
+  let reason: string;
+  try {
+    const outcome = await gate();
+    verdict = outcome.verdict;
+    reason = outcome.reason;
+  } catch (error) {
+    reason = error instanceof Error ? error.message : 'Unknown gate error';
+  }
+  await record('watch.gate', { shiftId, verdict, reason: sanitizeOutput(reason).slice(0, 500) });
+}
+
+/** Unattended shifts skip issues that already have a fix waiting for a person. */
+const runUnattendedShift: RunLiveFn = (config, shiftId, signal) =>
+  runLiveShift(config, shiftId, signal, {
+    sonar: withoutHandledIssues(
+      createSonarClient(config.sonar, createRetryingFetch()),
+      resolve(config.runsDir),
+    ),
+  });
 
 async function runRunAction(
   config: NightshiftConfig,
@@ -298,6 +349,7 @@ async function runWatchOrStartAction(
   args: ParsedArgs,
   action: string,
   runLive: RunLiveFn,
+  runGate: typeof runGateForShift,
 ): Promise<NightshiftCommandResult> {
   const controller = new AbortController();
   const stop = (): void => {
@@ -329,6 +381,9 @@ async function runWatchOrStartAction(
       });
     }
     const outcome = await runLive(config, recovered?.shiftId ?? newShiftId(), signal);
+    if (action === 'start' && outcome.status === 'completed') {
+      await gateAndRecord(outcome.shiftId, () => runGate(config, outcome.shiftId, signal), record);
+    }
     return outcome.shiftId;
   };
 
@@ -373,7 +428,7 @@ export async function runNightshiftCommand(
   if (action === 'demo') {
     return runDemoAction(args, env, overrides);
   }
-  if (!['run', 'watch', 'resume', 'start'].includes(action)) {
+  if (!['run', 'watch', 'resume', 'start', 'gate'].includes(action)) {
     return usageError(`Unknown nightshift action: ${action}`, args.json);
   }
   let config: NightshiftConfig;
@@ -390,11 +445,22 @@ export async function runNightshiftCommand(
     throw error;
   }
   const runLive = overrides.runLive ?? runLiveShift;
+  const runGate = overrides.runGate ?? runGateForShift;
   if (action === 'run') {
     return runRunAction(config, args, runLive);
   }
   if (action === 'resume') {
     return runResumeAction(config, args, runLive);
   }
-  return runWatchOrStartAction(config, args, action, runLive);
+  if (action === 'gate') {
+    return runGateAction(config, args, runGate);
+  }
+  const unattended = overrides.runLive ?? runUnattendedShift;
+  return runWatchOrStartAction(
+    config,
+    args,
+    action,
+    action === 'start' ? unattended : runLive,
+    runGate,
+  );
 }
