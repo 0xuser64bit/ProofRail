@@ -38,11 +38,7 @@ stream.on('error', (err) => {
 const rl = createInterface({ input: stream, crlfDelay: Infinity });
 
 let lineNum = 0;
-let watchStartedAt = null;
-let lastEventAt = null;
-let eventCount = 0;
-const heartbeatTimes = [];
-const shiftFinishedTimes = [];
+const allEvents = [];
 
 for await (const line of rl) {
   lineNum++;
@@ -63,31 +59,39 @@ for await (const line of rl) {
     process.exit(1);
   }
 
-  eventCount++;
-  if (lastEventAt === null || ts > lastEventAt) lastEventAt = ts;
-
-  const type = record.type ?? record.event;
-  if (type === 'watch.started') {
-    if (watchStartedAt === null) watchStartedAt = ts;
-  } else if (type === 'watch.heartbeat') {
-    heartbeatTimes.push(ts);
-  } else if (type === 'watch.shift_finished') {
-    shiftFinishedTimes.push(ts);
-  }
+  allEvents.push({ ts, type: record.type ?? record.event, record });
 }
 
-if (eventCount === 0) {
+if (allEvents.length === 0) {
   process.stderr.write(`No events found in ${filePath}\n`);
   process.exit(1);
 }
 
-if (watchStartedAt === null) {
+// Find the last watch.started index and its intervalMs
+let lastStartIdx = -1;
+let intervalMs = 1_800_000; // 30 min default
+
+for (let i = 0; i < allEvents.length; i++) {
+  if (allEvents[i].type === 'watch.started') {
+    lastStartIdx = i;
+    const raw = allEvents[i].record.intervalMs;
+    if (typeof raw === 'number' && raw > 0) {
+      intervalMs = raw;
+    }
+  }
+}
+
+if (lastStartIdx === -1) {
   process.stderr.write(`No watch.started event found in ${filePath}\n`);
   process.exit(1);
 }
 
-const heartbeatCount = heartbeatTimes.filter((t) => t > watchStartedAt).length;
-const shiftFinishedCount = shiftFinishedTimes.filter((t) => t > watchStartedAt).length;
+const events = allEvents.slice(lastStartIdx);
+const watchStartedAt = events[0].ts;
+const lastEventAt = events[events.length - 1].ts;
+
+const heartbeatCount = events.filter((e) => e.type === 'watch.heartbeat').length;
+const shiftFinishedCount = events.filter((e) => e.type === 'watch.shift_finished').length;
 
 if (heartbeatCount + shiftFinishedCount === 0) {
   process.stderr.write(
@@ -96,9 +100,25 @@ if (heartbeatCount + shiftFinishedCount === 0) {
   process.exit(1);
 }
 
+// Compute gaps between consecutive events
+const gapThresholdMs = intervalMs + 15 * 60 * 1000;
+let maxGapMs = 0;
+let gapCount = 0;
+
+for (let i = 1; i < events.length; i++) {
+  const prev = events[i - 1].ts.getTime();
+  const curr = events[i].ts.getTime();
+  const delta = curr - prev;
+  maxGapMs = Math.max(maxGapMs, delta);
+  if (delta > gapThresholdMs) gapCount++;
+}
+
+const maxGapMinutes = Math.round((maxGapMs / 60_000) * 100) / 100;
+
 const spanMs = lastEventAt.getTime() - watchStartedAt.getTime();
 const spanHours = spanMs / (1000 * 60 * 60);
-const ok = spanHours >= minHours;
+const eventCount = events.length;
+const ok = spanHours >= minHours && gapCount === 0;
 
 const summary = {
   ok,
@@ -109,9 +129,19 @@ const summary = {
   eventCount,
   heartbeatCount,
   shiftFinishedCount,
+  intervalMs,
+  maxGapMinutes,
+  gapCount,
 };
 
 process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
+
+if (gapCount > 0) {
+  process.stderr.write(
+    `Found ${gapCount} gap${gapCount === 1 ? '' : 's'} exceeding interval (${intervalMs / 60_000} min) + 15 min. Longest gap: ${maxGapMinutes} min.\n`,
+  );
+  process.exit(1);
+}
 
 if (!ok) {
   process.stderr.write(`Span of ${summary.spanHours}h is less than the required ${minHours}h\n`);
