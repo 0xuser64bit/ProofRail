@@ -1,0 +1,61 @@
+{
+  "schema": "proofrail.gate.v1",
+  "shiftId": "shift_20261223135002594_f3d521",
+  "verdict": "cleared",
+  "reason": "SonarQube passed this change",
+  "startedAt": "2026-12-23T13:52:07.501Z",
+  "finishedAt": "2026-12-23T13:52:36.832Z",
+  "rounds": [
+    {
+      "round": 1,
+      "status": "OK",
+      "pullRequest": "shift_20261223135002594_f3d521_gate",
+      "analysisId": "a9cec37a-22db-40ae-aae3-b7863f428370",
+      "commit": "de94df1f94b13fd207562706ca9befd59f3b9297",
+      "tree": "2596f713074eae3b9530dfa7b5ab3536e1d9e5dc",
+      "changedFiles": [
+        "src/example.ts"
+      ],
+      "openIssueCount": 0,
+      "conditions": [
+        {
+          "metric": "new_reliability_rating",
+          "status": "OK",
+          "actual": "1",
+          "threshold": "1"
+        },
+        {
+          "metric": "new_security_rating",
+          "status": "OK",
+          "actual": "1",
+          "threshold": "1"
+        },
+        {
+          "metric": "new_maintainability_rating",
+          "status": "OK",
+          "actual": "1",
+          "threshold": "1"
+        },
+        {
+          "metric": "new_coverage",
+          "status": "OK",
+          "actual": "0.0",
+          "threshold": "80"
+        },
+        {
+          "metric": "new_duplicated_lines_density",
+          "status": "OK",
+          "actual": "0.0",
+          "threshold": "3"
+        },
+        {
+          "metric": "new_security_hotspots_reviewed",
+          "status": "OK",
+          "actual": "100.0",
+          "threshold": "100"
+        }
+      ]
+    }
+  ],
+  "reportPath": "/Users/user64bit/Code/ProofRail/.proofrail/demo-runs/shift_20261223135002594_f3d521_gate/morning-report.md"
+}

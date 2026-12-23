@@ -1,0 +1,17 @@
+{
+  "schema": "proofrail.nightshift.v1",
+  "shiftId": "shift_20261223135002594_f3d521",
+  "mode": "live",
+  "status": "completed",
+  "startedAt": "2026-12-23T13:50:02.602Z",
+  "finishedAt": "2026-12-23T13:52:07.409Z",
+  "workOrder": {
+    "issueKey": "AaKeQpLeIQGme875Co6h",
+    "path": "src/example.ts",
+    "summary": "In src/example.ts line 2, pass an explicit compare function to the array sort call, such as (a, b) => a.localeCompare(b), so strings sort alphabetically and reliably.",
+    "rationale": "This is a single-line source change with a clear fix and no dependency, test, CI, or config edits. The rule message says the sort is meant to be alphabetical, so the fix does not change the intended behavior. The only check needed before applying it is that the array holds strings."
+  },
+  "verificationRunId": "run_1fe20f6432f99d2fef05",
+  "verificationStatus": "passed",
+  "reportPath": "/Users/user64bit/Code/ProofRail/.proofrail/demo-runs/shift_20261223135002594_f3d521/morning-report.md"
+}

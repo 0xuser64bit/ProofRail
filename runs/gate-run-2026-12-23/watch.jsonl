@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-23T13:50:02.590Z","event":"watch.started","intervalMs":1800000}
+{"timestamp":"2026-12-23T13:50:16.375Z","event":"watch.started","intervalMs":1800000}
+{"timestamp":"2026-12-23T13:50:16.378Z","event":"watch.recovered","shiftId":"shift_20261223135002594_f3d521","completedSteps":["input","fetch_sonar","triage","prepare_work_order"],"nextSteps":["tirion_repair"]}
+{"timestamp":"2026-12-23T13:52:36.838Z","event":"watch.gate","shiftId":"shift_20261223135002594_f3d521","verdict":"cleared","reason":"SonarQube passed this change"}
+{"timestamp":"2026-12-23T13:52:36.843Z","event":"watch.shift_finished","shiftId":"shift_20261223135002594_f3d521"}
+{"timestamp":"2026-12-23T13:52:36.843Z","event":"watch.heartbeat","at":"2026-12-23T13:52:36.843Z"}
+{"timestamp":"2026-12-23T13:52:40.919Z","event":"watch.stopped","at":"2026-12-23T13:52:40.919Z"}

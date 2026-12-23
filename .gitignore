@@ -20,6 +20,7 @@ runs/*
 !runs/watch-2026-12-22.jsonl
 !runs/night-report.html
 !runs/night-report.md
+!runs/gate-run-2026-12-23/
 !runs/shift_*/
 runs/shift_demo_*/
 runs/shift_*/checkpoint.json

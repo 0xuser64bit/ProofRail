@@ -26,6 +26,17 @@ this demo are scripted and its output says so.
 With live agents, close the terminal while `nightshift start` is working, then run the same command
 again. It finds the interrupted shift and carries on from its last saved step.
 
+## The morning report
+
+This one is from a [recorded run](runs/gate-run-2026-12-23/) on our small sample project. We killed the
+process during the repair and started it again. It kept the finished steps, Tirion's fix passed
+Proofrail's checks, and SonarQube cleared that exact commit. Then it stopped for a person.
+
+<img src="docs/images/night-report.png" width="560" alt="Morning report: one fix needs review, and the process died once and carried on">
+
+`nightshift report --voice` also reads it aloud:
+[night-report.m4a](runs/gate-run-2026-12-23/night-report.m4a).
+
 ## What happens in a shift
 
 ```text
@@ -59,16 +70,18 @@ status are never a model's opinion. Every step is checkpointed by Omega, so a cr
 
 ## Evidence
 
-| Claim                         | Where to check                                                                                                                                     |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quality gate passes on `main` | [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=0xuser64bit_ProofRail)                                                         |
-| Real repairs by Tirion        | [`shift_…15a426`](runs/shift_20261222154806773_15a426/), [`shift_…b292ca`](runs/shift_20261222161134172_b292ca/)                                   |
-| Failures are kept, not hidden | [`shift_…be2960`](runs/shift_20261222152441939_be2960/), a SonarQube request that failed                                                           |
-| Outage kept in the log        | [`shift_…e30b62`](runs/shift_20261223102416114_e30b62/) and the next two rounds failed when our Claude usage limit ran out; the watcher kept going |
-| Unattended run log            | [`runs/watch.jsonl`](runs/watch.jsonl), checked by `node scripts/verify-watch-evidence.mjs`                                                        |
+| Claim                         | Where to check                                                                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Quality gate passes on `main` | [SonarQube Cloud project](https://sonarcloud.io/project/overview?id=0xuser64bit_ProofRail)                                                                                                                                     |
+| Real repairs by Tirion        | [`shift_…15a426`](runs/shift_20261222154806773_15a426/), [`shift_…b292ca`](runs/shift_20261222161134172_b292ca/)                                                                                                               |
+| SonarQube cleared a fix       | [`runs/gate-run-2026-12-23`](runs/gate-run-2026-12-23/), commit `de94df1`, also in [SonarQube's own record](https://sonarcloud.io/summary/new_code?id=proofrail-sample-target&pullRequest=shift_20261223135002594_f3d521_gate) |
+| Failures are kept, not hidden | [`shift_…be2960`](runs/shift_20261222152441939_be2960/), a SonarQube request that failed                                                                                                                                       |
+| Outage kept in the log        | [`shift_…e30b62`](runs/shift_20261223102416114_e30b62/) and the next two rounds failed when our Claude usage limit ran out; the watcher kept going                                                                             |
+| Unattended run log            | [`runs/watch.jsonl`](runs/watch.jsonl), checked by `node scripts/verify-watch-evidence.mjs`                                                                                                                                    |
 
 The unattended run used `nightshift watch`. The SonarQube candidate gate, automatic recovery and the
-whole-night report were added while it was running, so its log does not show them.
+whole-night report were added while it was running, so its log does not show them. The gate run is
+separate: it took under three minutes, with a person present, and does not count towards the six hours.
 
 ## Requirements
 

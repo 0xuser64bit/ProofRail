@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Night Report — Wed Dec 23 2026</title>
+<style>
+*,::before,::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#eee9df;--surface:#f8f4ea;--ink:#17211f;--muted:#58635d;
+  --line-color:#d2cab9;--accent:#0d5c56;--amber:#8a530c;--red:#9c382e;--green:#246243;
+}
+@media(prefers-color-scheme:dark){:root{
+  --bg:#0c1413;--surface:#121c1b;--ink:#ede7da;--muted:#889691;
+  --line-color:#233431;--accent:#5cc4b5;--amber:#e2a35b;--red:#f08a7e;--green:#76c99f;
+}}
+body{background:var(--bg);color:var(--ink);
+  font-family:'Avenir Next','Segoe UI',system-ui,sans-serif;
+  line-height:1.6;padding:1.5rem 1rem}
+main{max-width:760px;margin:0 auto}
+h1{font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:1.75rem;
+  font-weight:700;margin-bottom:0.75rem;line-height:1.2}
+h2{font-family:'Iowan Old Style',Palatino,Georgia,serif;font-size:1.15rem;
+  font-weight:600;margin:1.75rem 0 0.5rem;color:var(--ink);border-bottom:1px solid var(--line-color);
+  padding-bottom:0.25rem}
+p{margin-bottom:0.5rem}
+ul{padding-left:1.25rem;list-style-type:disc}
+li{margin-bottom:0.35rem}
+code,pre{font-family:monospace;background:var(--surface);border-radius:3px;
+  font-size:0.88em}
+code{padding:0.1em 0.4em;word-break:break-all}
+pre{padding:0.75rem;overflow-x:auto;white-space:pre-wrap;word-break:break-all;
+  border:1px solid var(--line-color);margin:0.5rem 0}
+.muted{color:var(--muted)}
+.timeline-wrap{margin:0.75rem 0;overflow-x:auto}
+.legend{font-size:0.85rem;color:var(--muted);margin-top:0.4rem}
+.svg-timeline-line{stroke:var(--line-color);stroke-width:1.5;fill:none}
+.svg-gap{stroke:var(--amber);stroke-width:2;stroke-dasharray:5 3;fill:none}
+.svg-tick{stroke:var(--muted);stroke-width:1;fill:none}
+.svg-label{fill:var(--muted);font-family:'Avenir Next','Segoe UI',system-ui,sans-serif;font-size:11px}
+.svg-mark-completed{fill:var(--green);stroke:none}
+.svg-mark-failed{stroke:var(--red);stroke-width:2.5;fill:none}
+.svg-mark-quiet{stroke:var(--muted);stroke-width:1.5;fill:none}
+.svg-mark-recovered{fill:var(--amber);stroke:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Night Report</h1>
+<p>1 round: 1 repair. 2m on watch without a gap, from 23 Dec 2026, 19:20 GMT+5:30.</p>
+<p class="muted">Times in Asia/Calcutta.</p>
+<section>
+<h2>Needs you</h2>
+<ul>
+<li>The fix in src/example.ts is verified and passed SonarQube. It needs your review.
+<pre><code>proofrail runs show run_1fe20f6432f99d2fef05</code></pre>
+<pre><code>proofrail review run_1fe20f6432f99d2fef05 --decision approve --reviewer &quot;you&quot;</code></pre></li>
+</ul>
+</section>
+<section>
+<h2>What went wrong</h2>
+<p>The process died once. It carried on from the last saved step.</p>
+</section>
+<section>
+<h2>Timeline</h2>
+<div class="timeline-wrap">
+<svg role="img" aria-label="Shift activity timeline, 2m watched, 1 shifts total: 1 completed." viewBox="0 0 720 90" width="100%" style="min-width:560px;max-width:720px;display:block">
+  <line x1="55" y1="50" x2="700" y2="50" class="svg-timeline-line"/>
+  <text x="55" y="70" text-anchor="start" class="svg-label">19:20</text>
+  <text x="700" y="70" text-anchor="end" class="svg-label">19:22</text>
+  <polygon points="563.5,43.0 570.5,50.0 563.5,57.0 556.5,50.0" class="svg-mark-recovered" aria-hidden="true"/>
+</svg>
+</div>
+<p class="legend">diamond = recovered (resumed)</p>
+</section>
+<section>
+<h2>What got done</h2>
+<p>Wed 19:22, a repair in src/example.ts: In src/example.ts line 2, pass an explicit compare function to the array sort call, such as (a, b) =&gt; a.localeCompare(b), so strings sort alphabetically and reliably. SonarQube passed it. The process died in the middle of this one. It resumed at tirion_repair and did not repeat input, fetch_sonar, triage, prepare_work_order.</p>
+</section>
+<section>
+<h2>Quiet rounds</h2>
+<p>No quiet rounds.</p>
+</section>
+<section>
+<h2>How to check this</h2>
+<p><code>Log: demo-runs/watch.jsonl</code></p>
+<details>
+<summary>Shift records (1)</summary>
+<ul>
+<li><code>demo-runs/shift_20261223135002594_f3d521/summary.json</code></li>
+</ul>
+</details>
+<p><code>Evidence: node scripts/verify-watch-evidence.mjs demo-runs/watch.jsonl</code></p>
+</section>
+</main>
+</body>
+</html>
