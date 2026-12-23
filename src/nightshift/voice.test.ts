@@ -1,6 +1,6 @@
 import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Night } from './night.ts';
 import { renderNightSpeech, speak } from './voice.ts';
 
@@ -155,9 +155,17 @@ describe('renderNightSpeech exact sentences', () => {
   });
 });
 
+const tmpDirs: string[] = [];
+
 function tmpDir(): string {
-  return mkdtempSync(join(process.cwd(), '.proofrail-test-voice-'));
+  const dir = mkdtempSync(join(process.cwd(), '.proofrail-test-voice-'));
+  tmpDirs.push(dir);
+  return dir;
 }
+
+afterEach(async () => {
+  for (const dir of tmpDirs.splice(0)) await fs.rm(dir, { recursive: true, force: true });
+});
 
 describe('speak', () => {
   it('returns code 1 and names the path when the binary does not exist', async () => {
@@ -205,5 +213,25 @@ describe('speak', () => {
     const result = await speak('hello', join(dir, 'out.bin'), scriptPath);
     expect(result.code).toBe(3);
     expect(result.message).toContain('synthesis error');
+  });
+
+  it('reports the real exit code when the program quits without reading the text', async () => {
+    const dir = tmpDir();
+    const scriptPath = join(dir, 'quit-early');
+    await fs.writeFile(scriptPath, '#!/bin/sh\necho "no such voice" >&2\nexit 3\n', {
+      mode: 0o700,
+    });
+    // More text than a pipe can hold, so the write always breaks.
+    const result = await speak('a'.repeat(4_000_000), join(dir, 'out.bin'), scriptPath);
+    expect(result).toEqual({ code: 3, message: 'no such voice' });
+  });
+
+  it('fails when the program exits cleanly without reading all the text', async () => {
+    const dir = tmpDir();
+    const scriptPath = join(dir, 'quit-clean');
+    await fs.writeFile(scriptPath, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    const result = await speak('a'.repeat(4_000_000), join(dir, 'out.bin'), scriptPath);
+    expect(result.code).toBe(1);
+    expect(result.message).toContain('stdin write error');
   });
 });

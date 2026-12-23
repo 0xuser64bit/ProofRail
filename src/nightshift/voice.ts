@@ -104,15 +104,20 @@ export async function speak(
     const stderrChunks: Buffer[] = [];
     proc.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
 
+    // A program that quits early breaks this pipe. Wait for 'close', which has
+    // the real exit code and stderr.
+    let stdinError: Error | undefined;
     proc.stdin.on('error', (err) => {
-      resolve({ code: 1, message: `stdin write error: ${err.message}` });
+      stdinError = err;
     });
 
     proc.stdin.end(text, 'utf8');
 
     proc.on('close', (code) => {
       const exitCode = code ?? 1;
-      if (exitCode === 0) {
+      if (exitCode === 0 && stdinError) {
+        resolve({ code: 1, message: `stdin write error: ${stdinError.message}` });
+      } else if (exitCode === 0) {
         resolve({ code: 0, message: file });
       } else {
         const stderr = Buffer.concat(stderrChunks).toString('utf8').trim();
