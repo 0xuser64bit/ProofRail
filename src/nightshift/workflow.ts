@@ -304,16 +304,16 @@ export async function runNightshift(
       ? `${output.trimEnd()}\n`
       : fallbackReport(journal.shiftId, run.statusReason ?? run.status);
   await journal.writeReport(report);
-  const verificationStep = run.steps.find((step) => step.nodeId === 'proofrail_verify');
+  const verificationStep = run.steps.findLast((step) => step.nodeId === 'proofrail_verify');
   const verification = z
     .object({
       status: z.string().optional(),
       verificationRunId: z.string().optional(),
     })
     .safeParse(stepContent(verificationStep?.output));
-  const preparationStep = run.steps.find((step) => step.nodeId === 'prepare_work_order');
+  const preparationStep = run.steps.findLast((step) => step.nodeId === 'prepare_work_order');
   const preparation = preparationSchema.safeParse(stepContent(preparationStep?.output));
-  const repairStep = run.steps.find((step) => step.nodeId === 'tirion_repair');
+  const repairStep = run.steps.findLast((step) => step.nodeId === 'tirion_repair');
   const repairResult = z.object({ status: z.string() }).safeParse(stepContent(repairStep?.output));
   const verificationPassed =
     verification.success && ['passed', 'needs_review'].includes(verification.data.status ?? '');
