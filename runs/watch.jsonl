@@ -25,3 +25,4 @@
 {"timestamp":"2026-12-23T12:25:00.234Z","event":"watch.heartbeat","at":"2026-12-23T12:25:00.234Z"}
 {"timestamp":"2026-12-23T12:55:16.199Z","event":"watch.shift_finished","shiftId":"shift_20261223125500243_322575"}
 {"timestamp":"2026-12-23T12:55:16.199Z","event":"watch.heartbeat","at":"2026-12-23T12:55:16.199Z"}
+{"timestamp":"2026-12-23T12:58:30.539Z","event":"watch.stopped","at":"2026-12-23T12:58:30.539Z"}
