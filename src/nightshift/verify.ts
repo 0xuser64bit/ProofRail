@@ -3,6 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { sanitizeOutput } from '../verification/runner.ts';
 
+export function defaultVerifierEntrypoint(moduleUrl: string): string {
+  const ext = moduleUrl.endsWith('.ts') ? '.ts' : '.js';
+  return fileURLToPath(new URL(`../main${ext}`, moduleUrl));
+}
+
 const runEvidenceSchema = z.looseObject({
   id: z.string().min(1),
   status: z.string().min(1),
@@ -41,7 +46,7 @@ export async function runProofrailVerification(
   if (isAborted(options.signal)) {
     throw new Error('Proofrail verification aborted before startup');
   }
-  const entrypoint = options.entrypoint ?? fileURLToPath(new URL('../main.ts', import.meta.url));
+  const entrypoint = options.entrypoint ?? defaultVerifierEntrypoint(import.meta.url);
   const child = spawn(
     process.execPath,
     [
