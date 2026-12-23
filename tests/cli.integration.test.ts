@@ -105,7 +105,7 @@ describe('proofrail CLI', () => {
       expect(result.stdout).toContain('Usage: proofrail <command> [options]');
       expect(result.stdout).toContain('baseline capture');
       expect(result.stdout).toContain('verify --repo');
-      expect(result.stdout).toContain('nightshift <run|watch|demo>');
+      expect(result.stdout).toContain('nightshift <run|watch|resume|start|gate|demo|report>');
       expect(result.stdout).not.toContain('No product workflows are implemented');
     }
   });

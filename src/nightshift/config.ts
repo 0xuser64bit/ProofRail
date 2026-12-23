@@ -25,6 +25,9 @@ const environmentSchema = z.object({
   PROOFRAIL_TIRION_TIMEOUT_SECONDS: seconds(3600).default(900),
   PROOFRAIL_VERIFY_TIMEOUT_SECONDS: seconds(600).default(120),
   PROOFRAIL_SHIFT_INTERVAL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(1800),
+  PROOFRAIL_SONAR_SCANNER_BIN: nonEmpty.default('npx'),
+  PROOFRAIL_SONAR_SCANNER_ARGS: nonEmpty.default('--yes @sonar/scan'),
+  PROOFRAIL_SONAR_TIMEOUT_SECONDS: seconds(1800).default(300),
 });
 
 export interface NightshiftOverrides {
@@ -49,6 +52,9 @@ export interface NightshiftConfig {
   readonly tirionTimeoutSeconds: number;
   readonly verificationTimeoutSeconds: number;
   readonly intervalSeconds: number;
+  readonly scannerCommand: string;
+  readonly scannerArgs: readonly string[];
+  readonly sonarTimeoutSeconds: number;
   readonly sonar: {
     readonly hostUrl: string;
     readonly projectKey: string;
@@ -143,6 +149,9 @@ export function loadNightshiftConfig(
     verificationTimeoutSeconds: result.data.PROOFRAIL_VERIFY_TIMEOUT_SECONDS,
     intervalSeconds:
       interval?.success === true ? interval.data : result.data.PROOFRAIL_SHIFT_INTERVAL_SECONDS,
+    scannerCommand: result.data.PROOFRAIL_SONAR_SCANNER_BIN,
+    scannerArgs: result.data.PROOFRAIL_SONAR_SCANNER_ARGS.trim().split(/\s+/),
+    sonarTimeoutSeconds: result.data.PROOFRAIL_SONAR_TIMEOUT_SECONDS,
     sonar: {
       hostUrl,
       projectKey: result.data.SONAR_PROJECT_KEY,

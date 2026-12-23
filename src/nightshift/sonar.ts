@@ -13,8 +13,8 @@ const issueSchema = z.object({
   line: z.number().int().positive().optional(),
   effort: z.string().max(100).optional(),
 });
-const issuesResponseSchema = z.object({ issues: z.array(issueSchema).max(50) });
-const qualityGateSchema = z.object({
+export const issuesResponseSchema = z.object({ issues: z.array(issueSchema).max(50) });
+export const qualityGateSchema = z.object({
   projectStatus: z.object({
     status: z.enum(['OK', 'ERROR', 'WARN', 'NONE']),
     analysisId: z.string().max(512).optional(),
@@ -47,7 +47,7 @@ export interface SonarClient {
   getSnapshot(): Promise<SonarSnapshot>;
 }
 
-async function readJson(response: Response, label: string): Promise<unknown> {
+export async function readJson(response: Response, label: string): Promise<unknown> {
   const text = await response.text();
   if (text.length > MAX_RESPONSE_BYTES) {
     throw new Error(`SonarQube ${label} response is too large`);
@@ -59,12 +59,12 @@ async function readJson(response: Response, label: string): Promise<unknown> {
   }
 }
 
-function issuePath(component: string): string {
+export function issuePath(component: string): string {
   const separator = component.indexOf(':');
   return separator === -1 ? component : component.slice(separator + 1);
 }
 
-function isActionable(issue: SonarIssue): boolean {
+export function isActionable(issue: SonarIssue): boolean {
   return (
     isSafeRelativePath(issue.path) &&
     classifyFile(issue.path) === 'source' &&

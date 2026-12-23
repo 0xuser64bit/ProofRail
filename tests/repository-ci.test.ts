@@ -78,6 +78,27 @@ describe('GitHub Actions verification workflow', () => {
   });
 });
 
+describe('SonarQube workflow', () => {
+  const workflow = readRepositoryFile('.github/workflows/sonarqube.yml');
+
+  it('waits for the unchanged quality gate with real coverage and full history', () => {
+    expect(workflow).toContain('run: pnpm test:coverage');
+    expect(workflow).toContain('run: pnpm sonar -Dsonar.qualitygate.wait=true');
+    expect(workflow).toContain('fetch-depth: 0');
+  });
+
+  it('stays read-only, pins actions, and exposes the token to the scan step only', () => {
+    expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
+    expect(workflow).not.toContain('pull_request_target');
+    expect(workflow.match(/\$\{\{ secrets\.SONAR_TOKEN \}\}/g)).toHaveLength(1);
+    const uses = workflow.split('\n').filter((line) => line.trim().startsWith('uses:'));
+    expect(uses).toHaveLength(2);
+    for (const line of uses) {
+      expect(line).toMatch(/@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    }
+  });
+});
+
 describe('Dependabot configuration', () => {
   const config = readRepositoryFile('.github/dependabot.yml');
 

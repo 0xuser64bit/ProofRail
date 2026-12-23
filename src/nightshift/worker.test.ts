@@ -105,6 +105,41 @@ describe('runTirionRepair', () => {
     }
   });
 
+  it.each([
+    { signal: undefined, attempts: 2, status: 'succeeded' },
+    { signal: AbortSignal.abort(), attempts: 0, status: 'cancelled' },
+  ])(
+    'waits for an orphaned Tirion to release the session ($status)',
+    async ({ signal, attempts, status }) => {
+      const { root, script } = await fixture(`
+      import { existsSync, appendFileSync, writeFileSync } from 'node:fs';
+      appendFileSync('attempts.txt', 'x');
+      if (!existsSync('released')) {
+        writeFileSync('released', '');
+        process.stderr.write('error: Session sess_1 runs in another Tirion process (pid 42)');
+        process.exit(1);
+      }
+      process.stdout.write(JSON.stringify({ final_text: 'Continued', session_id: 'sess_1' }));
+    `);
+      try {
+        const result = await runTirionRepair(workOrder, {
+          command: process.execPath,
+          commandArgs: [script],
+          repository: root,
+          sessionsDir: join(root, 'sessions'),
+          timeoutSeconds: 10,
+          busyRetryMs: 5,
+          ...(signal !== undefined ? { signal } : {}),
+        });
+        expect(result.status).toBe(status);
+        const log = await fs.readFile(join(root, 'attempts.txt'), 'utf8').catch(() => '');
+        expect(log).toHaveLength(attempts);
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('fails closed when a successful process returns malformed JSON', async () => {
     const { root, script } = await fixture(`process.stdout.write('not json');`);
     try {

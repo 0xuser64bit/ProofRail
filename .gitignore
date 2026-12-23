@@ -18,9 +18,12 @@ runs/*
 !runs/README.md
 !runs/watch.jsonl
 !runs/watch-2026-12-22.jsonl
+!runs/night-report.html
+!runs/night-report.md
 !runs/shift_*/
 runs/shift_demo_*/
 runs/shift_*/checkpoint.json
+runs/shift_*/owner.json
 runs/shift_*/input.json
 runs/shift_*/memory.json*
 runs/shift_*/tool-journal.jsonl

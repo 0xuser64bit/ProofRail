@@ -2,7 +2,21 @@ import { mkdtempSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { runProofrailVerification } from './verify.ts';
+import { defaultVerifierEntrypoint, runProofrailVerification } from './verify.ts';
+
+describe('defaultVerifierEntrypoint', () => {
+  it('returns main.ts sibling when moduleUrl ends in .ts', () => {
+    const result = defaultVerifierEntrypoint('file:///some/path/nightshift/verify.ts');
+    expect(result).toMatch(/main\.ts$/);
+    expect(result).not.toMatch(/main\.js$/);
+  });
+
+  it('returns main.js sibling when moduleUrl does not end in .ts', () => {
+    const result = defaultVerifierEntrypoint('file:///some/path/nightshift/verify.js');
+    expect(result).toMatch(/main\.js$/);
+    expect(result).not.toMatch(/main\.ts$/);
+  });
+});
 
 describe('runProofrailVerification', () => {
   it('returns parsed needs_review evidence and hides ambient secrets', async () => {

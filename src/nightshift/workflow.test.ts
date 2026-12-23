@@ -119,6 +119,33 @@ describe('runNightshift', () => {
     }
   });
 
+  it('reports the latest attempt when a gracefully stopped shift is resumed', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-workflow-abort-'));
+    try {
+      const journal = await createShiftJournal({
+        runsDir: root,
+        shiftId: 'shift_abort',
+        mode: 'live',
+      });
+      const controller = new AbortController();
+      const interrupted = dependencies(root, journal);
+      interrupted.signal = controller.signal;
+      interrupted.repair = () => {
+        controller.abort();
+        return Promise.reject(new Error('worker stopped'));
+      };
+      expect((await runNightshift(interrupted)).status).toBe('failed');
+
+      const resumed = await runNightshift(dependencies(root, journal));
+      expect(resumed).toMatchObject({
+        status: 'completed',
+        verificationRunId: 'run_1234567890abcdef',
+      });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(['exception', 'cancelled', 'repair_exception'])(
     'marks %s outcomes as failed instead of completing the shift',
     async (failure) => {

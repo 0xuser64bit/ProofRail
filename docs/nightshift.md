@@ -28,9 +28,42 @@ SonarQube issues + current project gate
   runs/<shiftId>/morning-report.md + summary.json
 ```
 
-The SonarQube gate in this flow is a **current project/main-branch snapshot**, not proof that the
-uncommitted candidate passed SonarQube. Candidate analysis requires a real CI/PR analysis outside this
-slice.
+`run` and `watch` read the current gate on `main`, which says nothing about an uncommitted change.
+`start` and `gate` add the check below, so SonarQube judges the change itself.
+
+## The candidate gate
+
+```text
+completed shift
+      |
+      v
+snapshot: commit the exact change on a branch in a throwaway clone
+      |
+      v
+SonarQube pull request analysis of that commit ---- passes ----> cleared
+      |
+      | fails
+      v
+sonar-gate-analyst (Omega agent) picks one finding and briefs Tirion
+      |
+      v
+Tirion rework -> Proofrail verification -> new snapshot, second analysis
+      |
+      v
+cleared, or held with a reason
+```
+
+- The snapshot is committed because SonarQube only looks at lines that differ from the base branch. In
+  our tests an uncommitted bug passed the gate, and the same bug failed once it was committed.
+- Code decides the verdict. A model cannot clear a change, and it cannot start a rework of a change
+  that SonarQube passed.
+- A missing token, a scanner failure or an unclear answer is `held`, never `cleared`.
+- There is one rework at most. Cleared means ready for a person to review, not approved.
+- No GitHub pull request is created. SonarQube Cloud accepts the analysis without one.
+
+The verdict is in `runs/<shiftId>_gate/summary.json`, with the commit and tree that SonarQube analysed.
+`nightshift gate --repo <path> --command <cmd> --shift <id>` runs the gate by hand. It exits with 0 for
+cleared and 3 for held.
 
 ## Install
 
@@ -114,17 +147,19 @@ path. If SonarQube has no eligible open issues, the shift ends honestly as `no_a
 Tirion or verification. Review any generated Proofrail run through the normal dashboard/CLI. Only a
 human can approve it; only an approved run can generate a local draft bundle.
 
-To resume a crashed shift:
+## Pull the plug on a live shift
 
-```sh
-node --env-file=.env src/main.ts nightshift run \
-  --repo /path/to/real-repository \
-  --command "pnpm test" \
-  --resume shift_your_id
-```
+1. Run `nightshift start --repo <path> --command <cmd>`.
+2. While Tirion is working, close the terminal or run `kill -9` on the process.
+3. Run the same command again.
 
-Resume reloads the original input and latest checkpoint. Do not change the graph while resuming an old
-checkpoint. An interrupted side effect can run again; inspect the target working tree before retrying.
+`start` finds the interrupted shift, logs `watch.recovered` with the steps it kept, and carries on from
+the last checkpoint. Killing Proofrail does not kill the Tirion process it started, so the resumed step
+waits for that process to finish and then continues the same Tirion session. Two processes never repair
+at once.
+
+`nightshift resume` does the same for one shift and then stops. `nightshift run --resume <shiftId>`
+resumes a shift you name. Do not change the workflow between the two runs.
 
 ## Run unattended for six hours
 
@@ -134,6 +169,10 @@ node --env-file=.env src/main.ts nightshift watch \
   --command "pnpm test" \
   --interval 1800
 ```
+
+Use `start` instead of `watch` for crash recovery, the candidate gate and the night report. `start` also
+skips issues that already have a fix waiting for review, or that failed twice, so it does not repeat
+the same repair every half hour.
 
 The watcher runs immediately and then every 30 minutes. It does not overlap shifts. Keep the machine
 awake and do not answer agent permission prompts; `fail-on-ask` is intentional. Let it run continuously
@@ -177,36 +216,21 @@ SonarQube analysis reported 0 open issues and a passing gate for `proofrail-samp
 
 ## Morning report
 
-Every shift writes a report from actual step outputs. The dashboard's **Copy morning report** action is
+`start` rewrites `runs/night-report.html` and `runs/night-report.md` after every round. Both cover the
+whole night: what needs you, what went wrong, a timeline, what got done, and the files to check it
+against. A gap in the log is reported and never counted as watched time. A night interrupted by a crash
+and recovered is still one night.
+
+```sh
+proofrail nightshift report          # write it now, from runs/watch.jsonl
+proofrail nightshift report --send   # also post it to PROOFRAIL_REPORT_WEBHOOK (Slack or Discord)
+```
+
+Every shift also writes its own report from actual step outputs. The dashboard's **Copy morning report** action is
 a separate current-ledger snapshot: it includes the human-decision queue, latest runs, all-time totals,
 policy, and sandbox readiness. It explicitly says that recent runs are not a complete overnight history
 and warns when the SSE connection may be stale.
 
-## Three-minute demo plan
+## Demo, form fields and final checks
 
-Keep the video honest and within three minutes:
-
-1. **0:00–0:20 — chore and trust problem.** Show one real SonarQube issue and the two-agent flow.
-2. **0:20–0:45 — Tirion.** Show actual Tirion development/headless usage and its required sandbox /
-   `fail-on-ask` settings. Do not imply earlier tools were Tirion.
-3. **0:45–1:20 — live night shift.** Show the Omega agents, work-order handoff, worker session, and
-   timestamped events.
-4. **1:20–2:00 — pull the plug.** Kill the process mid-job, restart with `--resume`, and show the saved
-   checkpoint plus completed-step non-repetition.
-5. **2:00–2:30 — morning handoff.** Open the report, Proofrail evidence, human-decision queue, and local
-   draft bundle. State failures and limitations plainly.
-6. **2:30–2:50 — quality gate.** Show the real SonarQube Cloud project and passing unchanged gate on
-   `main`. Do not present it as candidate analysis.
-7. **2:50–3:00 — close.** Link the genuine six-hour log and tell the reviewer exactly how to rerun the
-   keyless crash proof.
-
-## Submission checklist
-
-- [ ] Public GitHub repository with MIT license and no secrets.
-- [ ] Tirion is the primary build tool; other tools are disclosed in the README.
-- [ ] SonarQube Cloud project imported and the unchanged event quality gate passes on `main`.
-- [ ] Real Omega agents ran unattended for at least six continuous hours during the hackathon.
-- [ ] Genuine watcher/workflow logs retained and reviewed.
-- [ ] Pull-the-plug test shown in a video of three minutes or less, with Tirion and the agents visible.
-- [ ] Tirion/Omega feedback form completed.
-- [ ] Optional X and LinkedIn links submitted before the deadline; Omega starred for the draw.
+See the [submission kit](submission.md).
