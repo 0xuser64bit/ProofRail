@@ -20,14 +20,17 @@ record again; do not edit two different runs together as if they were one.
 Use a hard stop for the plug: close the terminal window, or `kill -9` the process.
 
 Start command, from this repository. Always pass `--runs`: without it the demo writes into
-`runs/watch.jsonl`, which is the six-hour evidence.
+`runs/watch.jsonl`, which is the six-hour evidence. The folder must be inside this repository.
 
 ```sh
-SONAR_PROJECT_KEY=proofrail-sample-target node --env-file=.env src/main.ts nightshift start --repo ../proofrail-demo-target --command "node --test" --runs ../proofrail-demo-runs --interval 1800
+SONAR_PROJECT_KEY=proofrail-sample-target node --env-file=.env src/main.ts nightshift start --repo ../proofrail-demo-target --command "node --test" --runs .proofrail/demo-runs --interval 1800
 ```
 
-The report for the video is then `../proofrail-demo-runs/night-report.html`. To record again, run
-`git -C ../proofrail-demo-target checkout -- .` and pass a new `--runs` folder.
+In our rehearsal Tirion started about 10 seconds in and needed about 30 seconds, so pull the plug
+between 12 and 20 seconds after starting. The whole take, including SonarQube, took under two minutes.
+The report for the video is `.proofrail/demo-runs/night-report.html`.
+
+To record again, run `git -C ../proofrail-demo-target checkout -- .` and pass a new `--runs` folder.
 
 ## Form fields
 
