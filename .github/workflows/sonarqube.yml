@@ -1,0 +1,51 @@
+name: SonarQube
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonarqube-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyse:
+    name: Analyse with coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Pull requests from forks never receive this secret, so the job skips itself there.
+      HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
+    steps:
+      - name: Explain a skipped analysis
+        if: env.HAS_SONAR_TOKEN != 'true'
+        run: echo "::notice::SONAR_TOKEN is not available, so SonarQube analysis was skipped."
+
+      - name: Check out full history
+        if: env.HAS_SONAR_TOKEN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pnpm, Node.js and dependencies
+        if: env.HAS_SONAR_TOKEN == 'true'
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          node-version-file: .nvmrc
+          require-lockfile: true
+
+      - name: Test with coverage
+        if: env.HAS_SONAR_TOKEN == 'true'
+        run: pnpm test:coverage
+
+      - name: Analyse and wait for the quality gate
+        if: env.HAS_SONAR_TOKEN == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: pnpm sonar -Dsonar.qualitygate.wait=true
