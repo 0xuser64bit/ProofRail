@@ -42,7 +42,19 @@ not from a polished script.
   `NO_ACTION` responses prevented an honest empty SonarQube snapshot from being treated as an invalid
   work order.
 - **One watch shift hit a transient SonarQube issues request failure.** The watcher recorded the
-  failure, stayed alive, and completed the next shift. The current Sonar client has no retry/backoff.
+  failure, stayed alive, and completed the next shift. Reads are now retried.
+- **Killing the supervisor leaves Tirion running.** After `kill -9` on our process, Tirion kept working
+  and held its session. Resuming with `--session-id ... --resume-existing` then failed with "runs in
+  another Tirion process". The message was clear, but we had to match its text to wait and try again. An
+  exit code or a `--wait` option would make crash recovery much easier.
+- **An uncommitted bug gets a green SonarQube pull request gate.** The scanner compares commits, so it
+  reported nothing to check and passed. A warning when the working tree is dirty would have saved us
+  from a gate that approves everything.
+- **`fail-on-ask` ends a long run at the first refusal.** Tirion's floor protects `.env*`, which includes
+  `.env.example`. A 32-minute session stopped there with its tests unwritten. Denying that one call and
+  carrying on would suit unattended work better.
+- **Omega keeps the interrupted attempt in the step list after a resume.** Taking the first record for a
+  step reported a recovered shift as failed. The docs could say to use the last one.
 - **SonarCloud Automatic Analysis had to be disabled for the manual coverage-aware scan.** The
   reproducible `pnpm test:coverage && pnpm sonar` flow keeps the quality gate meaningful, but it is an
   extra manual step compared with an automatically connected repository.
@@ -51,7 +63,6 @@ not from a polished script.
 
 - A built-in way for Omega's subagent profile to pass an OS sandbox posture separately from provider
   credentials, especially for macOS keychain access.
-- Retry/backoff and clearer failure reasons for transient SonarQube API errors in the watch loop.
 - A way to surface independent verification command output directly in the morning report; the report
   currently cites the Proofrail run id and status but not the command output.
 - Native pull-request creation and remote approval flow. Proofrail intentionally stops at a local
