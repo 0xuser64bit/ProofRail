@@ -1,4 +1,4 @@
-import type { Night, NightShift } from './night.ts';
+import type { Night, NightShift, NightTotals } from './night.ts';
 
 // === HTML escaping ===
 
@@ -206,8 +206,22 @@ function failGroupLine(group: FailGroup, dt: Intl.DateTimeFormat): string {
   return [failGroupFirstLine(group, dt), ...recoveries].join(' ');
 }
 
+function buildCrashLines(totals: NightTotals): string[] {
+  if (totals.recovered === 0) return [];
+  const died =
+    totals.recovered === 1
+      ? 'The process died once.'
+      : `The process died ${totals.recovered} times.`;
+  const carried =
+    totals.recovered === 1
+      ? 'It carried on from the last saved step.'
+      : 'It carried on from the last saved step each time.';
+  return [`${died} ${carried}`];
+}
+
 function buildWhatWentWrongLines(night: Night, dt: Intl.DateTimeFormat): string[] {
-  if (night.gaps.length === 0 && night.totals.failed === 0) {
+  const hasIssues = night.gaps.length > 0 || night.totals.failed > 0 || night.totals.recovered > 0;
+  if (!hasIssues) {
     return ['Nothing went wrong.'];
   }
   const lines: string[] = [];
@@ -222,6 +236,9 @@ function buildWhatWentWrongLines(night: Night, dt: Intl.DateTimeFormat): string[
   const anonCount = night.totals.failed - night.shifts.filter((s) => s.status === 'failed').length;
   if (anonCount > 0) {
     lines.push(`${plural(anonCount, 'round')} failed before getting started.`);
+  }
+  for (const crashLine of buildCrashLines(night.totals)) {
+    lines.push(crashLine);
   }
   return lines;
 }

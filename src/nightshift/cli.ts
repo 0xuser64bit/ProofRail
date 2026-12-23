@@ -35,11 +35,11 @@ export const NIGHTSHIFT_USAGE = [
   '  start --repo <path> --command <cmd> [--interval <seconds>]',
   '  gate --repo <path> --command <cmd> --shift <shiftId>',
   '  demo [--dir <runsDir>] [--shift-id <id>]',
-  '  report [--runs <dir>] [--log <file>] [--send]',
+  '  report [--runs <dir>] [--log <file>] [--send] [--voice]',
   '',
   'Live runs require OMEGA_MODEL and SONAR_PROJECT_KEY. SONAR_TOKEN is optional for public projects.',
   'The keyless demo is explicitly marked and is not six-hour submission evidence.',
-  'report writes night-report.html and night-report.md from the watch log. --send needs PROOFRAIL_REPORT_WEBHOOK.',
+  'report writes night-report.html and night-report.md from the watch log. --send needs PROOFRAIL_REPORT_WEBHOOK. --voice also writes night-report.m4a using /usr/bin/say.',
   '',
 ].join('\n');
 
@@ -79,6 +79,10 @@ export function parseNightshiftArgs(args: readonly string[]): ParsedArgs {
     }
     if (arg === '--send') {
       values.set('send', 'true');
+      continue;
+    }
+    if (arg === '--voice') {
+      values.set('voice', 'true');
       continue;
     }
     if (arg === '--help' || arg === '-h') {
@@ -471,6 +475,7 @@ export async function runNightshiftCommand(
       send: args.values.has('send'),
       ...(logFileArg !== undefined ? { logFile: logFileArg } : {}),
       ...(webhookArg !== undefined ? { webhookUrl: webhookArg } : {}),
+      ...(args.values.has('voice') ? { voice: true } : {}),
     };
     const result = await (overrides.runReport ?? runReportAction)(reportOptions);
     return { code: result.code, json: args.json, message: result.message };

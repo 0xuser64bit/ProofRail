@@ -99,23 +99,23 @@ Open `http://127.0.0.1:4319`, then:
 
 ## CLI
 
-| Command                                                                          | Purpose                                                     |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `proofrail serve [--host h] [--port p] [--store dir]`                            | Start the dashboard, API, SSE stream, and run processor.    |
-| `proofrail doctor [--json]`                                                      | Check configuration, store, Git, and sandbox readiness.     |
-| `proofrail repo add <path>` / `repo list`                                        | Register or list local repositories.                        |
-| `proofrail baseline capture --repo <path> [--ref HEAD]`                          | Capture an immutable trusted baseline.                      |
-| `proofrail verify --repo <path> --command <cmd> [--candidate working-tree\|ref]` | Analyze and independently verify a candidate.               |
-| `proofrail runs list` / `runs show <id>`                                         | Inspect runs and their evidence.                            |
-| `proofrail review <runId> --decision approve\|reject --reviewer <name>`          | Record an append-only human decision.                       |
-| `proofrail promote <runId>`                                                      | Idempotently generate an approved run's local draft bundle. |
-| `proofrail nightshift run --repo <path> --command <cmd>`                         | Run the live Omega + Tirion + SonarQube repair workflow.    |
-| `proofrail nightshift start ... --interval <seconds>`                            | Recover an interrupted shift, then run, gate and report.    |
-| `proofrail nightshift resume --repo <path> --command <cmd>`                      | Finish an interrupted shift and stop.                       |
-| `proofrail nightshift gate ... --shift <id>`                                     | Have SonarQube analyse a completed shift's exact change.    |
-| `proofrail nightshift report`                                                    | Write the one-page morning report for the whole night.      |
-| `proofrail nightshift watch ... --interval <seconds>`                            | Run sequential unattended shifts with heartbeat logs.       |
-| `proofrail nightshift demo`                                                      | Prove SIGKILL/resume keylessly; not six-hour evidence.      |
+| Command                                                                          | Purpose                                                                    |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `proofrail serve [--host h] [--port p] [--store dir]`                            | Start the dashboard, API, SSE stream, and run processor.                   |
+| `proofrail doctor [--json]`                                                      | Check configuration, store, Git, and sandbox readiness.                    |
+| `proofrail repo add <path>` / `repo list`                                        | Register or list local repositories.                                       |
+| `proofrail baseline capture --repo <path> [--ref HEAD]`                          | Capture an immutable trusted baseline.                                     |
+| `proofrail verify --repo <path> --command <cmd> [--candidate working-tree\|ref]` | Analyze and independently verify a candidate.                              |
+| `proofrail runs list` / `runs show <id>`                                         | Inspect runs and their evidence.                                           |
+| `proofrail review <runId> --decision approve\|reject --reviewer <name>`          | Record an append-only human decision.                                      |
+| `proofrail promote <runId>`                                                      | Idempotently generate an approved run's local draft bundle.                |
+| `proofrail nightshift run --repo <path> --command <cmd>`                         | Run the live Omega + Tirion + SonarQube repair workflow.                   |
+| `proofrail nightshift start ... --interval <seconds>`                            | Recover an interrupted shift, then run, gate and report.                   |
+| `proofrail nightshift resume --repo <path> --command <cmd>`                      | Finish an interrupted shift and stop.                                      |
+| `proofrail nightshift gate ... --shift <id>`                                     | Have SonarQube analyse a completed shift's exact change.                   |
+| `proofrail nightshift report [--voice]`                                          | Write the one-page morning report; `--voice` also writes night-report.m4a. |
+| `proofrail nightshift watch ... --interval <seconds>`                            | Run sequential unattended shifts with heartbeat logs.                      |
+| `proofrail nightshift demo`                                                      | Prove SIGKILL/resume keylessly; not six-hour evidence.                     |
 
 From this repository, prefix commands with `pnpm dev` (for example, `pnpm dev doctor`). Query
 commands support `--json` and `--store`; logs go to stderr so JSON stdout remains machine-readable.

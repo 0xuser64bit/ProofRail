@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { collectNight } from './night.ts';
 import { renderNightHtml, renderNightMarkdown } from './night-report.ts';
 import { deliverNightReport } from './deliver.ts';
+import { renderNightSpeech, speak, type SpeakResult } from './voice.ts';
 
 export interface ReportOptions {
   readonly runsDir: string;
@@ -10,6 +11,9 @@ export interface ReportOptions {
   readonly send: boolean;
   readonly webhookUrl?: string;
   readonly fetchImpl?: typeof fetch;
+  readonly voice?: boolean;
+  /** Override for testing; defaults to the real speak() */
+  readonly speakFn?: (text: string, file: string) => Promise<SpeakResult>;
 }
 
 export interface ReportResult {
@@ -17,6 +21,7 @@ export interface ReportResult {
   readonly message: string;
   readonly htmlPath: string;
   readonly mdPath: string;
+  readonly m4aPath?: string;
 }
 
 async function atomicWriteFile(path: string, content: string): Promise<void> {
@@ -62,6 +67,29 @@ export async function runReportAction(options: ReportOptions): Promise<ReportRes
 
   if (options.send) {
     await deliverNightReport(options.webhookUrl ?? '', markdown, options.fetchImpl ?? fetch);
+  }
+
+  if (options.voice === true) {
+    const m4aPath = join(runsDir, 'night-report.m4a');
+    const speechText = renderNightSpeech(night);
+    const speakImpl = options.speakFn ?? speak;
+    const sr = await speakImpl(speechText, m4aPath);
+    if (sr.code !== 0) {
+      return {
+        code: sr.code,
+        message: `Voice synthesis failed: ${sr.message}`,
+        htmlPath,
+        mdPath,
+        m4aPath: '',
+      };
+    }
+    return {
+      code: 0,
+      message: `${summary}\n\nHTML:     ${htmlPath}\nMarkdown: ${mdPath}\nVoice:    ${m4aPath}`,
+      htmlPath,
+      mdPath,
+      m4aPath,
+    };
   }
 
   return {

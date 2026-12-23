@@ -139,6 +139,34 @@ describe('renderNightMarkdown', () => {
     expect(md).toContain('slept on the job');
   });
 
+  it('a recovered shift adds crash lines to what went wrong', () => {
+    const md = renderNightMarkdown(fullNight(), 'UTC');
+    // fullNight has recovered: 1
+    expect(md).toContain('The process died once.');
+    expect(md).toContain('It carried on from the last saved step.');
+    expect(md).not.toContain('Nothing went wrong.');
+  });
+
+  it('recovered only (no failures, no gaps) does not say Nothing went wrong', () => {
+    const night: Night = {
+      ...nightWithGap(),
+      gaps: [],
+      shifts: [],
+      totals: {
+        shifts: 1,
+        completed: 1,
+        noAction: 0,
+        failed: 0,
+        recovered: 1,
+        cleared: 1,
+        held: 0,
+      },
+    };
+    const md = renderNightMarkdown(night, 'UTC');
+    expect(md).toContain('The process died once.');
+    expect(md).not.toContain('Nothing went wrong.');
+  });
+
   it('shows gate status correctly', () => {
     const md = renderNightMarkdown(fullNight(), 'UTC');
     expect(md).toContain('SonarQube passed it.');

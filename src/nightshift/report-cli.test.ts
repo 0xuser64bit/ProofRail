@@ -99,6 +99,53 @@ describe('runReportAction', () => {
   });
 });
 
+describe('runReportAction --voice', () => {
+  it('calls speakFn and returns m4aPath on success', async () => {
+    const root = tmpDir();
+    try {
+      let capturedText = '';
+      let capturedFile = '';
+      const fakeSpeakFn = (
+        text: string,
+        file: string,
+      ): Promise<{ code: number; message: string }> => {
+        capturedText = text;
+        capturedFile = file;
+        return Promise.resolve({ code: 0, message: file });
+      };
+      const result = await runReportAction({
+        runsDir: root,
+        send: false,
+        voice: true,
+        speakFn: fakeSpeakFn,
+      });
+      expect(result.code).toBe(0);
+      expect(result.m4aPath).toContain('night-report.m4a');
+      expect(capturedFile).toContain('night-report.m4a');
+      expect(capturedText).toMatch(/Good morning/);
+      expect(result.message).toContain('Voice:');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('returns non-zero code when speakFn fails', async () => {
+    const root = tmpDir();
+    try {
+      const result = await runReportAction({
+        runsDir: root,
+        send: false,
+        voice: true,
+        speakFn: () => Promise.resolve({ code: 1, message: 'say is not available' }),
+      });
+      expect(result.code).toBe(1);
+      expect(result.message).toContain('say is not available');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('runNightshiftCommand report action', () => {
   it('runs report action via CLI', async () => {
     const root = tmpDir();
