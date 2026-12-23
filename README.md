@@ -10,6 +10,8 @@ problem. Omega agents pick one safe issue, Tirion writes the fix, Proofrail chec
 weakened, and SonarQube analyses that exact change. Then it stops and waits for a person. It never
 approves or merges anything.
 
+**[Watch the demo video](https://drive.google.com/file/d/1odglYJXwk38BIW8kLVKEm_RLJ-WN0rZE/view)** (2:31): Tirion, the agents at work, and the pull-the-plug test.
+
 ## Try the pull-the-plug test
 
 No keys, no accounts, about a minute including the install:
