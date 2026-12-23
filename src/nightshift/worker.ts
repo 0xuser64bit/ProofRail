@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import {
   FileSubagentSessionStore,
@@ -29,6 +30,7 @@ export interface TirionWorkerOptions {
   readonly providerProfile?: string;
   readonly model?: string;
   readonly signal?: AbortSignal;
+  readonly busyRetryMs?: number;
 }
 
 export interface TirionRepairResult {
@@ -58,13 +60,14 @@ function taskFor(workOrder: RepairWorkOrder): string {
   ].join('\n');
 }
 
-export async function runTirionRepair(
+async function runTirionAttempt(
   workOrder: RepairWorkOrder,
   options: TirionWorkerOptions,
 ): Promise<TirionRepairResult> {
   const sessionStorageDir = resolve(options.sessionsDir, 'tirion');
   const resultFile = join(options.sessionsDir, `tirion-result-${options.shiftId ?? 'run'}.json`);
   await fs.mkdir(sessionStorageDir, { recursive: true, mode: 0o700 });
+  await fs.rm(resultFile, { force: true });
   const profile = createShellSubagentProfile({
     id: 'tirion-repair-worker',
     name: 'Tirion repair worker',
@@ -192,4 +195,28 @@ export async function runTirionRepair(
   } finally {
     supervisor.dispose();
   }
+}
+
+const SESSION_BUSY = 'runs in another Tirion process';
+
+/**
+ * Killing Proofrail does not kill the Tirion process it started. A resumed shift waits for that
+ * orphan to release the session, then continues the same session instead of failing or racing it.
+ */
+export async function runTirionRepair(
+  workOrder: RepairWorkOrder,
+  options: TirionWorkerOptions,
+): Promise<TirionRepairResult> {
+  const deadline = Date.now() + options.timeoutSeconds * 1000;
+  let result = await runTirionAttempt(workOrder, options);
+  while (
+    result.status === 'failed' &&
+    result.stderr.includes(SESSION_BUSY) &&
+    options.signal?.aborted !== true &&
+    Date.now() < deadline
+  ) {
+    await delay(options.busyRetryMs ?? 2000);
+    result = await runTirionAttempt(workOrder, options);
+  }
+  return result;
 }
