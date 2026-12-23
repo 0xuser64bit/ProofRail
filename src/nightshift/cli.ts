@@ -18,9 +18,15 @@ import { runNightshift, type NightshiftDependencies } from './workflow.ts';
 import type { NightshiftOutcome } from './types.ts';
 import { withoutHandledIssues } from './handled.ts';
 import { runGateForShift } from './gate-cli.ts';
+import {
+  type ReportOptions,
+  type ReportResult,
+  runReportAction,
+  regenerateReport,
+} from './report-cli.ts';
 
 export const NIGHTSHIFT_USAGE = [
-  'Usage: proofrail nightshift <run|watch|resume|start|gate|demo> [options]',
+  'Usage: proofrail nightshift <run|watch|resume|start|gate|demo|report> [options]',
   '',
   '  run --repo <path> --command <cmd> [--resume <shiftId>]',
   '  watch --repo <path> --command <cmd> [--interval <seconds>]',
@@ -28,9 +34,11 @@ export const NIGHTSHIFT_USAGE = [
   '  start --repo <path> --command <cmd> [--interval <seconds>]',
   '  gate --repo <path> --command <cmd> --shift <shiftId>',
   '  demo [--dir <runsDir>] [--shift-id <id>]',
+  '  report [--runs <dir>] [--log <file>] [--send]',
   '',
   'Live runs require OMEGA_MODEL and SONAR_PROJECT_KEY. SONAR_TOKEN is optional for public projects.',
   'The keyless demo is explicitly marked and is not six-hour submission evidence.',
+  'report writes night-report.html and night-report.md from the watch log. --send needs PROOFRAIL_REPORT_WEBHOOK.',
   '',
 ].join('\n');
 
@@ -56,6 +64,7 @@ const VALUE_OPTIONS = new Set([
   'dir',
   'shift-id',
   'shift',
+  'log',
 ]);
 
 export function parseNightshiftArgs(args: readonly string[]): ParsedArgs {
@@ -65,6 +74,10 @@ export function parseNightshiftArgs(args: readonly string[]): ParsedArgs {
     const arg = args[index];
     if (arg === '--json') {
       json = true;
+      continue;
+    }
+    if (arg === '--send') {
+      values.set('send', 'true');
       continue;
     }
     if (arg === '--help' || arg === '-h') {
@@ -202,6 +215,7 @@ export interface NightshiftCommandOverrides {
     readonly runsDir: string;
     readonly shiftId: string;
   }) => Promise<CrashRecoveryDemoResult>;
+  readonly runReport?: (options: ReportOptions) => Promise<ReportResult>;
 }
 
 async function runDemoAction(
@@ -384,6 +398,9 @@ async function runWatchOrStartAction(
     if (action === 'start' && outcome.status === 'completed') {
       await gateAndRecord(outcome.shiftId, () => runGate(config, outcome.shiftId, signal), record);
     }
+    if (action === 'start') {
+      await regenerateReport(runsDir);
+    }
     return outcome.shiftId;
   };
 
@@ -427,6 +444,19 @@ export async function runNightshiftCommand(
   }
   if (action === 'demo') {
     return runDemoAction(args, env, overrides);
+  }
+  if (action === 'report') {
+    const runsDir = resolve(args.values.get('runs') ?? env['PROOFRAIL_RUNS_DIR'] ?? 'runs');
+    const logFileArg = args.values.get('log');
+    const webhookArg = args.values.has('send') ? env['PROOFRAIL_REPORT_WEBHOOK'] : undefined;
+    const reportOptions: ReportOptions = {
+      runsDir,
+      send: args.values.has('send'),
+      ...(logFileArg !== undefined ? { logFile: logFileArg } : {}),
+      ...(webhookArg !== undefined ? { webhookUrl: webhookArg } : {}),
+    };
+    const result = await (overrides.runReport ?? runReportAction)(reportOptions);
+    return { code: result.code, json: args.json, message: result.message };
   }
   if (!['run', 'watch', 'resume', 'start', 'gate'].includes(action)) {
     return usageError(`Unknown nightshift action: ${action}`, args.json);
