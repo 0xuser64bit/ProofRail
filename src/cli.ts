@@ -41,7 +41,7 @@ const USAGE = [
   '  review <runId> --decision approve|reject --reviewer <name> [--note <text>]',
   '                                Record a human review decision',
   '  promote <runId>               Generate the idempotent draft PR evidence bundle',
-  '  nightshift <run|watch|demo>   Run the Omega + Tirion + SonarQube night crew',
+  '  nightshift <run|watch|resume|start|demo>\n                                Run the Omega + Tirion + SonarQube night crew',
   '',
   'Common options:',
   '  --store <dir>                 Store directory (default: $PROOFRAIL_STORE_DIR or .proofrail)',
@@ -114,7 +114,7 @@ const COMMAND_USAGE: Readonly<Record<string, string>> = {
     '',
   ].join('\n'),
   nightshift: [
-    'Usage: proofrail nightshift <run|watch|demo> [options]',
+    'Usage: proofrail nightshift <run|watch|resume|start|demo> [options]',
     '',
     'Run two Omega agents around a supervised Tirion repair and independent Proofrail verification.',
     'Use `proofrail nightshift demo` for the keyless SIGKILL/resume proof.',

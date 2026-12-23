@@ -21,6 +21,7 @@ runs/*
 !runs/shift_*/
 runs/shift_demo_*/
 runs/shift_*/checkpoint.json
+runs/shift_*/owner.json
 runs/shift_*/input.json
 runs/shift_*/memory.json*
 runs/shift_*/tool-journal.jsonl

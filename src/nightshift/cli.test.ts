@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { functionModel } from '@future-agi/omega-core/testing';
 import type { AppConfig } from '../config/env.ts';
+import { resolveRepositoryRoot } from '../domain/git.ts';
 import { createTestGitRepo } from '../../tests/helpers/git-repo.ts';
 import { parseNightshiftArgs, runLiveShift, runNightshiftCommand } from './cli.ts';
 import { loadNightshiftConfig } from './config.ts';
@@ -269,6 +270,391 @@ describe('runNightshiftCommand', () => {
       expect(await fs.readFile(outcome.reportPath, 'utf8')).toContain('Verification needs review');
     } finally {
       repository.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+async function writeInterruptedShift(
+  runsDir: string,
+  shiftId: string,
+  options: {
+    repository: string;
+    verifyCommand: string;
+    completedNodeIds?: string[];
+    nextNodeIds?: string[];
+    startedAt?: string;
+    ownerPid?: number;
+    hasSummary?: boolean;
+    hasFailedEvent?: boolean;
+  },
+): Promise<void> {
+  const dir = join(runsDir, shiftId);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(
+    join(dir, 'input.json'),
+    JSON.stringify({
+      repository: options.repository,
+      verifyCommand: options.verifyCommand,
+      storeDir: '/store',
+      verificationTimeoutSeconds: 120,
+      startedAt: options.startedAt ?? '2026-12-22T00:00:00.000Z',
+    }),
+  );
+  await fs.writeFile(
+    join(dir, 'checkpoint.json'),
+    JSON.stringify({
+      id: 'cp-interrupted',
+      phase: 'after_superstep',
+      superstep: 3,
+      createdAt: '2026-12-22T00:01:00.000Z',
+      completedNodeIds: options.completedNodeIds ?? ['input', 'fetch_sonar', 'triage'],
+      scheduledNodeIds: [],
+      matchedEdgeIds: [],
+      nextNodeIds: options.nextNodeIds ?? ['tirion_repair'],
+      state: {},
+    }),
+  );
+  if (options.hasSummary === true) {
+    await fs.writeFile(join(dir, 'summary.json'), JSON.stringify({ status: 'completed' }));
+  }
+  const failLine = options.hasFailedEvent === true ? '{"event":"shift.failed"}\n' : '';
+  await fs.writeFile(join(dir, 'events.jsonl'), `{"event":"shift.started"}\n${failLine}`);
+  if (options.ownerPid !== undefined) {
+    await fs.writeFile(
+      join(dir, 'owner.json'),
+      JSON.stringify({ pid: options.ownerPid, claimedAt: '2026-12-22T00:00:00.000Z' }),
+    );
+  }
+}
+
+describe('resume and start actions', () => {
+  it('resume returns no-op message when no interrupted shift exists', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-none-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        { runLive: () => Promise.reject(new Error('should not run')) },
+      );
+      expect(result.code).toBe(0);
+      expect(result.message).toContain('No interrupted shift to resume');
+      expect(result.payload).toMatchObject({ resumed: null });
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('resume end-to-end: finds interrupted shift and runs it with its shiftId', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-e2e-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const resolvedRepo = await resolveRepositoryRoot(repo.root);
+      const shiftId = 'shift_test_interrupted_e2e';
+      await writeInterruptedShift(runsDir, shiftId, {
+        repository: resolvedRepo,
+        verifyCommand: 'pnpm test',
+      });
+      const usedShiftIds: string[] = [];
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        {
+          runLive: (_config, usedId) => {
+            usedShiftIds.push(usedId);
+            return Promise.resolve(fakeOutcome(usedId));
+          },
+        },
+      );
+      expect(result.code).toBe(0);
+      expect(usedShiftIds).toEqual([shiftId]);
+      expect(result.message).toContain(`Kept steps: input, fetch_sonar, triage`);
+      expect(result.message).toContain('Carried on from: tirion_repair');
+      expect(result.message).toContain(shiftId);
+      expect(result.payload).toMatchObject({
+        resumed: { shiftId, completedSteps: ['input', 'fetch_sonar', 'triage'] },
+      });
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('resume skips shift with live owner pid', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-live-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const resolvedRepo = await resolveRepositoryRoot(repo.root);
+      await writeInterruptedShift(runsDir, 'shift_test_live_owner', {
+        repository: resolvedRepo,
+        verifyCommand: 'pnpm test',
+        ownerPid: process.pid,
+      });
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        { runLive: () => Promise.reject(new Error('should not run')) },
+      );
+      expect(result.code).toBe(0);
+      expect(result.message).toContain('No interrupted shift to resume');
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('resume skips shift with a different repository', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-repo-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      await writeInterruptedShift(runsDir, 'shift_test_other_repo', {
+        repository: '/completely/different/repo',
+        verifyCommand: 'pnpm test',
+      });
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        { runLive: () => Promise.reject(new Error('should not run')) },
+      );
+      expect(result.code).toBe(0);
+      expect(result.message).toContain('No interrupted shift to resume');
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('resume skips a failed shift', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-failed-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const resolvedRepo = await resolveRepositoryRoot(repo.root);
+      await writeInterruptedShift(runsDir, 'shift_test_has_failed_event', {
+        repository: resolvedRepo,
+        verifyCommand: 'pnpm test',
+        hasFailedEvent: true,
+      });
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        { runLive: () => Promise.reject(new Error('should not run')) },
+      );
+      expect(result.code).toBe(0);
+      expect(result.message).toContain('No interrupted shift to resume');
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('resume skips a finished shift (summary.json present)', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-resume-finished-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const resolvedRepo = await resolveRepositoryRoot(repo.root);
+      await writeInterruptedShift(runsDir, 'shift_test_has_summary', {
+        repository: resolvedRepo,
+        verifyCommand: 'pnpm test',
+        hasSummary: true,
+      });
+      const result = await runNightshiftCommand(
+        [
+          'resume',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        { runLive: () => Promise.reject(new Error('should not run')) },
+      );
+      expect(result.code).toBe(0);
+      expect(result.message).toContain('No interrupted shift to resume');
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('start uses the interrupted shift id on its first run and records watch.recovered', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-start-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const resolvedRepo = await resolveRepositoryRoot(repo.root);
+      const interruptedId = 'shift_test_to_resume';
+      await writeInterruptedShift(runsDir, interruptedId, {
+        repository: resolvedRepo,
+        verifyCommand: 'pnpm test',
+      });
+      const usedShiftIds: string[] = [];
+      const result = await runNightshiftCommand(
+        [
+          'start',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+          '--interval',
+          '60',
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        {
+          runLive: (_config, usedId) => {
+            usedShiftIds.push(usedId);
+            // Abort after first run so the delay is skipped immediately
+            process.emit('SIGINT');
+            return Promise.resolve(fakeOutcome(usedId));
+          },
+        },
+      );
+      expect(result.code).toBe(0);
+      // First run must use the interrupted shift id (recovery)
+      expect(usedShiftIds[0]).toBe(interruptedId);
+      const watchLog = await fs.readFile(join(runsDir, 'watch.jsonl'), 'utf8');
+      const events = watchLog
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { event: string }).event);
+      expect(events.slice(0, 2)).toEqual(['watch.started', 'watch.recovered']);
+      expect(watchLog).toContain(interruptedId);
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('start behaves like watch when no interrupted shift exists', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-start-norecov-'));
+    const repo = createTestGitRepo();
+    try {
+      const runsDir = join(root, 'runs');
+      await fs.mkdir(runsDir);
+      const usedShiftIds: string[] = [];
+      const result = await runNightshiftCommand(
+        [
+          'start',
+          '--repo',
+          repo.root,
+          '--command',
+          'pnpm test',
+          '--runs',
+          runsDir,
+          '--store',
+          join(root, 'store'),
+          '--interval',
+          '60',
+        ],
+        liveEnvironment(runsDir),
+        baseConfig(join(root, 'store')),
+        {
+          runLive: (_config, usedId) => {
+            usedShiftIds.push(usedId);
+            process.emit('SIGINT');
+            return Promise.resolve(fakeOutcome(usedId));
+          },
+        },
+      );
+      expect(result.code).toBe(0);
+      expect(usedShiftIds).toHaveLength(1);
+      expect(usedShiftIds[0]).toMatch(/^shift_[0-9]/);
+      const watchLog = await fs.readFile(join(runsDir, 'watch.jsonl'), 'utf8');
+      expect(watchLog).not.toContain('watch.recovered');
+    } finally {
+      repo.cleanup();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('runNightshiftCommand returns usage for unknown actions including resume without args', async () => {
+    const root = mkdtempSync(join(process.cwd(), '.proofrail-test-usage-'));
+    const base = baseConfig(root);
+    try {
+      const unknown = await runNightshiftCommand(['nope'], {}, base);
+      expect(unknown.code).toBe(2);
+      const noArgs = await runNightshiftCommand(['resume', '--repo', '/tmp/repo'], {}, base);
+      expect(noArgs.code).toBe(2);
+    } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
