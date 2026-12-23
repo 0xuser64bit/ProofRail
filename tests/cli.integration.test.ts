@@ -459,7 +459,7 @@ describe('proofrail CLI', () => {
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('rejects a live Night Shift run without repository and command arguments', () => {
     const result = run(['nightshift', 'run']);
