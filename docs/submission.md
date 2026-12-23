@@ -26,8 +26,14 @@ Start command, from this repository. Always pass `--runs`: without it the demo w
 SONAR_PROJECT_KEY=proofrail-sample-target node --env-file=.env src/main.ts nightshift start --repo ../proofrail-demo-target --command "node --test" --runs .proofrail/demo-runs --interval 1800
 ```
 
-In our rehearsal Tirion started about 10 seconds in and needed about 30 seconds, so pull the plug
-between 12 and 20 seconds after starting. The whole take, including SonarQube, took under two minutes.
+Pull the plug as soon as the terminal says `Tirion is fixing src/example.ts`, about 10 seconds in. That
+repair can finish in 10 to 30 seconds, so be quick. From a second terminal:
+
+```sh
+pkill -9 -f "nightshift start"
+```
+
+Then run the start command again. The second half, including SonarQube, takes about a minute.
 The report for the video is `.proofrail/demo-runs/night-report.html`.
 
 To record again, run `git -C ../proofrail-demo-target checkout -- .` and pass a new `--runs` folder.
