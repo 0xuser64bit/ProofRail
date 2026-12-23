@@ -35,15 +35,28 @@ src/
     processor.ts       Durable worker: claim/lease/heartbeat/recovery, steps, cancellation.
     promotion.ts       Idempotent draft bundle artifacts + outbox processing.
   nightshift/
-    cli.ts             run/watch/demo composition and live dependency wiring.
+    cli.ts             Night Shift command parsing and live dependency wiring.
     config.ts          Secret-safe live configuration parsing.
     sonar.ts           Bounded SonarQube issue/gate client + work-order validation.
+    retry.ts           Retries for SonarQube reads.
+    candidate.ts       Commits the exact change in a throwaway clone for analysis.
+    sonar-analysis.ts  Runs the scanner on that commit and reads its gate and issues.
+    gate.ts            Candidate gate workflow: verdict, one rework, second analysis.
+    gate-cli.ts        Runs the gate for one completed shift.
     worker.ts          Omega-supervised headless Tirion process and persisted sessions.
     verify.ts          Sanitized Proofrail CLI verification adapter.
     journal.ts         Atomic checkpoints, timestamped events, reports, and summaries.
     model.ts           Claude Code local-subscription Omega model provider.
     workflow.ts        Two-agent Omega graph, tool journal, memory, and outcome policy.
     schedule.ts        Sequential unattended watch loop with heartbeats and failure records.
+    recovery.ts        Finds and claims an interrupted shift.
+    handled.ts         Skips issues already fixed and waiting, or that failed twice.
+    progress.ts        Live progress lines for the terminal.
+    night.ts           Reads the logs of a whole night.
+    night-report.ts    Renders the morning report as HTML and Markdown.
+    report-cli.ts      Writes, sends or speaks the morning report.
+    deliver.ts         Posts the report to a Slack or Discord webhook.
+    voice.ts           Speaks the report with macOS say.
     demo.ts            Keyless real-SIGKILL child-process recovery proof.
   server/
     server.ts          HTTP routes, SSE hub, artifact serving with digest checks.
@@ -64,8 +77,6 @@ src/
   receives the environment from `cli.ts` and lazily loads Omega only for night-shift commands.
 - Modules use `.ts` relative imports so Node executes TypeScript sources directly; `tsc` rewrites
   imports to `.js` in `dist/` and `scripts/copy-ui.mjs` copies UI assets to `dist/ui/`.
-- `src/app.ts`/`src/app.test.ts` (run-once foundation shell) were removed when the CLI became the
-  product composition root.
 
 ### Runtime behavior
 
@@ -94,8 +105,9 @@ src/
 | `PROOFRAIL_PORT`      | Integer 1–65535                                              | `4319`        |
 
 Strict parsing at the boundary; unknown env vars ignored; CLI `--store`/`--host`/`--port` override
-for commands that accept them. No secret-bearing config exists; future secrets require a dedicated
-schema/redaction review and threat-model update.
+for commands that accept them. These variables hold no secrets. Night Shift settings, including the
+secrets `SONAR_TOKEN` and `PROOFRAIL_REPORT_WEBHOOK`, are read only by `src/nightshift/` and are listed in
+`.env.example`.
 
 ### Storage schema (SQLite, WAL, schema v2)
 
@@ -193,7 +205,11 @@ and invoke the independent Proofrail verifier. Synchronous full checkpoints and 
 stored under a stable shift directory. A real child-process SIGKILL test proves completed-superstep
 resume, while the watch loop supplies sequential unattended execution and heartbeat logs.
 
-The integration does not create remote branches/PRs, approve/merge, or change quality gates. Its
-SonarQube status is the current project/main-branch snapshot, not a fresh candidate analysis. Remote
-CI ingestion, draft PR creation, and candidate SonarQube evidence remain future slices with their own
-least-privilege, idempotency, and trust-boundary design.
+A shift reads the current project gate, which says nothing about an uncommitted change. The candidate
+gate, run by `nightshift start` and `nightshift gate`, commits the exact change in a throwaway clone and
+has SonarQube analyse that commit. Code decides whether the change is cleared or held, and one rework is
+allowed. See the [Night Shift runbook](../nightshift.md#the-candidate-gate).
+
+The integration does not create GitHub branches or pull requests, approve or merge, or change quality
+gates. Remote CI ingestion and draft PR creation remain future slices with their own least-privilege,
+idempotency, and trust-boundary design.

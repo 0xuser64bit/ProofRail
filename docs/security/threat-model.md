@@ -1,9 +1,9 @@
 # Proofrail threat model
 
 - **Status:** Current for v0.2.0, including the Night Shift integration
-- **Last reviewed:** 2026-12-21
+- **Last reviewed:** 2026-12-23
 - **Scope:** Local CLI/API/UI, SQLite ledger, integrity engine, sandboxed verifier, Omega workflow,
-  supervised Tirion worker, SonarQube read client, local artifacts, and CI
+  supervised Tirion worker, SonarQube client and candidate gate, report webhook, local artifacts, and CI
 
 > Documentation and prompts are not security boundaries. Worker output, agent verdicts, model-written
 > reports, and Omega workflow success are claims; Proofrail's deterministic analysis, independent
@@ -100,9 +100,16 @@ logs, and artifacts; human merge authority; authorized model/service budget.
   worker environments, logs, or validation errors.
 - Protected, unsafe, and non-source paths are excluded before and after model selection. Issue text is
   treated as data, not instructions.
-- Gate configuration changes remain protected integrity findings. No API writes or gate mutations exist.
-- **Candidate-evidence limit:** the current project/main-branch gate is not a fresh analysis of the
-  uncommitted candidate. A future CI/PR slice must bind SonarQube analysis to the exact candidate commit.
+- Gate configuration changes remain protected integrity findings. Proofrail never changes a gate; its only
+  write to SonarQube is submitting a candidate analysis.
+- The candidate gate commits the exact change in a throwaway clone, analyses that commit, and records the
+  commit and tree with the verdict. A missing token, scanner failure or unclear result is held, never
+  cleared. The verdict is computed in code; a model cannot clear a change.
+- **Scanner limit:** the scanner needs the network and `SONAR_TOKEN`, so it runs outside the verification
+  sandbox with an allowlisted environment, a timeout, and the token redacted from its output. It runs in a
+  clone of the candidate, so use it only on repositories you are authorized to analyse.
+- **Evidence limit:** `run` and `watch` read only the current project gate, which is not an analysis of the
+  uncommitted candidate.
 
 ### 6. Evidence and human handoff
 
@@ -116,6 +123,8 @@ logs, and artifacts; human merge authority; authorized model/service budget.
   hardening.
 - Night Shift reports use actual step outputs. Dashboard copy reports identify current/all-time scope,
   recent-run limits, and stale SSE state rather than inventing overnight totals.
+- `report --send` posts the report to one configured HTTPS webhook with mentions disabled. The webhook URL is
+  a secret.
 
 ### 7. Local HTTP/UI and CI
 
@@ -123,15 +132,15 @@ logs, and artifacts; human merge authority; authorized model/service budget.
   cap, strict CSP, security headers, ETag/compression, bounded SSE clients/buffers/replay.
 - UI uses no inline scripts/styles or external assets. Playwright covers real flows, clipboard contents,
   offline/reconnect, mobile, and Axe light/dark/dialog scans.
-- CI uses read-only contents permission, frozen dependencies, full-SHA action pins, no privileged triggers,
-  and no secrets. Dependabot has no auto-approval or auto-merge.
+- CI uses read-only contents permission, frozen dependencies, full-SHA action pins, and no privileged
+  triggers. Only the SonarQube workflow has a secret, and only its scan step receives it. Dependabot
+  has no auto-approval or auto-merge.
 
 ## Remaining controls for future capabilities
 
 | Capability                    | Required before shipping                                                                                                                                                                                    |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | GitHub remote writes / PRs    | Least-privilege control-plane credential without merge rights; draft-only idempotent outbox per effect; ambiguous-result reconciliation; exact commit/diff binding; no force-push/self-approval/auto-merge. |
-| Candidate SonarQube gate      | Fresh analysis on the exact candidate commit, independent status retrieval, fail-closed missing/stale analysis, protected gate/profile/exclusion settings.                                                  |
 | Stronger unattended isolation | Container/VM read isolation, dedicated credentials, CPU/memory/disk/process quotas, host sleep/process supervision, crash-loop backoff, and hostile-repository tests.                                       |
 | Immutable artifact promotion  | Generate patches from the retained verified snapshot or immutable ref; explicit completeness status for unavailable/truncated patches.                                                                      |
 

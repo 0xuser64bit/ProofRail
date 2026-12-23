@@ -150,8 +150,7 @@ residual risks.
 ## Night Shift setup
 
 Live runs need an Omega model, a Tirion provider and a SonarQube project. The
-[Night Shift runbook](docs/nightshift.md) covers setup, unattended runs, recovery and evidence. What
-worked and what broke with Tirion and Omega is in [docs/feedback.md](docs/feedback.md).
+[Night Shift runbook](docs/nightshift.md) covers setup, unattended runs, recovery and evidence.
 
 ## Known limitations
 

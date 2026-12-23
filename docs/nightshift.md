@@ -176,7 +176,7 @@ the same repair every half hour.
 
 The watcher runs immediately and then every 30 minutes. It does not overlap shifts. Keep the machine
 awake and do not answer agent permission prompts; `fail-on-ask` is intentional. Let it run continuously
-for at least six hours during the hackathon.
+for at least six hours.
 
 Verify the recorded span with the Tirion-built script:
 
@@ -208,7 +208,7 @@ Genuine completed evidence from real live shifts is committed under:
 
 - `runs/shift_20261222154806773_15a426/` — `typescript:S2871` fixed by Tirion and verified by
   Proofrail (`run_59fad51607487c145e0c`, passed).
-- `runs/shift_20261222161134172_b292ca/` — the live demo-target repair shown in the demo video
+- `runs/shift_20261222161134172_b292ca/` — a second live repair of the same target
   (`run_42d5d6fca1102b90bfea`, passed).
 
 A live repair does not merge or approve anything. After the sample fix was applied, a fresh manual
@@ -224,13 +224,10 @@ and recovered is still one night.
 ```sh
 proofrail nightshift report          # write it now, from runs/watch.jsonl
 proofrail nightshift report --send   # also post it to PROOFRAIL_REPORT_WEBHOOK (Slack or Discord)
+proofrail nightshift report --voice  # also write runs/night-report.m4a with macOS say
 ```
 
 Every shift also writes its own report from actual step outputs. The dashboard's **Copy morning report** action is
 a separate current-ledger snapshot: it includes the human-decision queue, latest runs, all-time totals,
 policy, and sandbox readiness. It explicitly says that recent runs are not a complete overnight history
 and warns when the SSE connection may be stale.
-
-## Demo, form fields and final checks
-
-See the [submission kit](submission.md).

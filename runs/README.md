@@ -6,8 +6,11 @@ Each live shift writes to `runs/<shiftId>/`:
 - `morning-report.md` — the agent-written, evidence-bounded handoff.
 - `summary.json` — machine-readable outcome and related Proofrail run id.
 
-`runs/watch.jsonl` records watcher starts, completed/failed shifts, heartbeats, and shutdowns. Keep a
-single watcher running for at least six uninterrupted hours for the hackathon evidence requirement.
+`runs/watch.jsonl` records watcher starts, completed/failed shifts, heartbeats, and shutdowns. It holds
+the unattended run of more than six hours; check it with `node scripts/verify-watch-evidence.mjs`.
+`runs/watch-2026-12-22.jsonl` is the log of the watcher from the evening before. `night-report.html` and
+`night-report.md` summarise `watch.jsonl`.
+
 Do not edit, synthesize, backdate, or stage logs. Review logs for private paths or sensitive content
 before committing them.
 

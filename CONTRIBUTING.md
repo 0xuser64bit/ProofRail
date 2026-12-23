@@ -58,7 +58,8 @@ pnpm exec eslint path/to/file.ts
 ## Security and privacy requirements
 
 - Never commit tokens, keys, cookies, environment files, secret-bearing fixtures, local store state,
-  or generated run artifacts. Only the non-secret `.env.example` is allowed.
+  or generated run artifacts. The exceptions are the non-secret `.env.example` and genuine, reviewed
+  Night Shift evidence under `runs/`.
 - Never print secrets in logs, errors, tests, CI output, commits, or documentation. Configuration
   errors must identify the variable and expected shape without echoing its value.
 - Keep private-file exclusions symmetric across baselines, candidate snapshots, and draft patches.
