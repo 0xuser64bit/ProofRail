@@ -33,9 +33,9 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke:build"
   },
   "dependencies": {
-    "@future-agi/omega-core": "1.9.0",
-    "@future-agi/omega-memory": "1.9.0",
-    "@future-agi/omega-sdk": "1.9.0",
+    "@future-agi/omega-core": "1.15.3",
+    "@future-agi/omega-memory": "1.15.3",
+    "@future-agi/omega-sdk": "1.15.3",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
