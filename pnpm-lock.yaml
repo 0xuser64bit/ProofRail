@@ -186,14 +186,14 @@ importers:
   .:
     dependencies:
       '@future-agi/omega-core':
-        specifier: 1.9.0
-        version: 1.9.0
+        specifier: 1.15.3
+        version: 1.15.3
       '@future-agi/omega-memory':
-        specifier: 1.9.0
-        version: 1.9.0
+        specifier: 1.15.3
+        version: 1.15.3
       '@future-agi/omega-sdk':
-        specifier: 1.9.0
-        version: 1.9.0
+        specifier: 1.15.3
+        version: 1.15.3
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -315,16 +315,16 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@future-agi/omega-core@1.9.0':
-    resolution: {integrity: sha512-qh27huFQJhNlktI78lCmYCDyyBp5zHwWvPWB2oA9FH5jQVoT/K1vN6xoxuy2ULfVIhxMiQ8UESGWRxN4fmyDcg==}
+  '@future-agi/omega-core@1.15.3':
+    resolution: {integrity: sha512-LQOXIiX5uRkjIi9tqZVGv3K3wPSMXpIzeRlNJkS5P7UBmI7a7pHtBK10uNwLH11VEoz7bYgQtyxvtu8Bx8TK7g==}
     engines: {node: '>=22.18.0'}
 
-  '@future-agi/omega-memory@1.9.0':
-    resolution: {integrity: sha512-VTuPTQumBQu50amIWtFnhvvyrMydHejWDQQL9ZarR85iNblZAYKMrExM6PQ1lPj70zp6mOot2SwI0GNP7TmYbQ==}
+  '@future-agi/omega-memory@1.15.3':
+    resolution: {integrity: sha512-0nqS703/mCMWdOiMeZaHolmRoVnyvkd6ekybrQvVmqscCfwQ2PbV30YOPVC9jdDu/BkRm6Ur4Sn5O3hvSGQt6g==}
     engines: {node: '>=22.18.0'}
 
-  '@future-agi/omega-sdk@1.9.0':
-    resolution: {integrity: sha512-vYCetJgT+5mGa2Y6j04fqHAOGo5u1grjYmkGEjAM7vQ4psApo5WBbpqws5ScoF+bAgdcsZx4cVD82etevXCh2g==}
+  '@future-agi/omega-sdk@1.15.3':
+    resolution: {integrity: sha512-OKNQpDZeLoRJqFJTZ0kz1utoYAky/SygqI2Z4JDBBmRXvzxEeXljpXojblw5TG8aciRq8TKyzxw8b2Q40req6w==}
     engines: {node: '>=22.18.0'}
     peerDependencies:
       react: '>=18'
@@ -332,8 +332,8 @@ packages:
       react:
         optional: true
 
-  '@future-agi/omega-studio-protocol@1.9.0':
-    resolution: {integrity: sha512-To0ukmOPKD3kJCvM2Y7IjeQVsin1bKJhxWaxdXdzKY5BPSVHpjl+1rDQ/GIL4iFH1MeHSIcyAk3hUPpGxQmDDQ==}
+  '@future-agi/omega-studio-protocol@1.15.3':
+    resolution: {integrity: sha512-3bKIgAfDecfEVH3SwxG+mb8oseo+svW0n1a32Y1PjErTpv9Z0Qvg3Iqvyx1cRr4bYEJWAadg5dBYJEhL927+Zg==}
     engines: {node: '>=22.18.0'}
 
   '@humanfs/core@0.19.2':
@@ -1395,20 +1395,20 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@future-agi/omega-core@1.9.0':
+  '@future-agi/omega-core@1.15.3':
     dependencies:
-      '@future-agi/omega-memory': 1.9.0
+      '@future-agi/omega-memory': 1.15.3
 
-  '@future-agi/omega-memory@1.9.0': {}
+  '@future-agi/omega-memory@1.15.3': {}
 
-  '@future-agi/omega-sdk@1.9.0':
+  '@future-agi/omega-sdk@1.15.3':
     dependencies:
-      '@future-agi/omega-core': 1.9.0
-      '@future-agi/omega-studio-protocol': 1.9.0
+      '@future-agi/omega-core': 1.15.3
+      '@future-agi/omega-studio-protocol': 1.15.3
 
-  '@future-agi/omega-studio-protocol@1.9.0':
+  '@future-agi/omega-studio-protocol@1.15.3':
     dependencies:
-      '@future-agi/omega-core': 1.9.0
+      '@future-agi/omega-core': 1.15.3
 
   '@humanfs/core@0.19.2':
     dependencies:
